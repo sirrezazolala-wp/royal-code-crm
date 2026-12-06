@@ -9,12 +9,17 @@ use RoyalCrm\Core\Migrator;
 use RoyalCrm\Core\Session;
 use RoyalCrm\Core\Updater;
 use RuntimeException;
+use Throwable;
 use ZipArchive;
 
 /**
- * بهروزرسانی از داخل پنل، فقط برای مدیر. دو گام دارد:
- * ۱) جایگزینی فایل‌ها ۲) اجرای مهاجرت‌های پایگاه داده.
- * هیچ جدولی پاک نمی‌شود، هیچ داده‌ای از دست نمی‌رود و برنامه دوباره نصب نمی‌شود.
+ * به‌روزرسانی از داخل پنل، فقط برای مدیر.
+ *
+ * دکمه «بررسی و به‌روزرسانی» همه کار را در یک درخواست انجام می‌دهد: بررسی نسخه،
+ * دانلود بسته، جایگزینی فایل‌ها و اجرای مهاجرت‌های پایگاه داده. اگر دانلود ممکن
+ * نبود، همان فایل ZIP از گیت‌هاب گرفته می‌شود و با یک دکمه نصب می‌شود.
+ *
+ * هیچ جدولی پاک نمی‌شود، داده‌ای از دست نمی‌رود و برنامه دوباره نصب نمی‌شود.
  */
 final class UpdateController extends Controller
 {
@@ -23,14 +28,11 @@ final class UpdateController extends Controller
         $root = ROOT_PATH;
         $current = Updater::currentVersion($root);
         $manifest = Updater::cachedManifest($root);
-        $staged = Updater::stagedVersion($root);
 
         $this->view('update/index', [
             'current' => $current,
             'manifest' => $manifest,
-            'staged' => $staged,
             'newer' => $manifest !== null && Updater::isNewer($manifest['version'], $current),
-            'canDownload' => $manifest !== null && $manifest['zip'] !== '' && $staged === null,
             'pending' => Migrator::pending(Database::pdo(), $root . '/database/migrations'),
             'settings' => Updater::settings($root),
             'backups' => Updater::backups($root),
@@ -38,46 +40,42 @@ final class UpdateController extends Controller
         ]);
     }
 
-    public function check(): void
+    /** بررسی نسخه، دانلود، جایگزینی فایل‌ها و مهاجرت؛ همه با یک دکمه. */
+    public function run(): void
     {
+        $root = ROOT_PATH;
+
         try {
-            $manifest = Updater::fetchManifest(ROOT_PATH);
-            Updater::saveManifest(ROOT_PATH, $manifest);
+            $manifest = Updater::fetchManifest($root);
+            Updater::saveManifest($root, $manifest);
         } catch (RuntimeException $e) {
             Session::flash(
                 'error',
-                'بررسی به‌روزرسانی انجام نشد: ' . $e->getMessage()
-                . ' — اگر مخزن خصوصی است یا دانلود بسته‌است، فایل ZIP را از گیت‌هاب بگیرید و در همین صفحه آپلود کنید.'
+                'دانلود خودکار ممکن نشد: ' . $e->getMessage()
+                . ' — نگران نباشید: فایل ZIP را در بخش «نصب با فایل ZIP» همین صفحه آپلود کنید.'
             );
             redirect('/update');
         }
 
-        $current = Updater::currentVersion(ROOT_PATH);
-        if (Updater::isNewer($manifest['version'], $current)) {
-            Session::flash('success', 'نسخه ' . $manifest['version'] . ' موجود است.');
-        } else {
+        $current = Updater::currentVersion($root);
+        if (!Updater::isNewer($manifest['version'], $current)) {
             Session::flash('success', 'برنامه به‌روز است: نسخه ' . $current);
-        }
-        redirect('/update');
-    }
-
-    public function fetch(): void
-    {
-        $manifest = Updater::cachedManifest(ROOT_PATH);
-        if ($manifest === null) {
-            Session::flash('error', 'اول به‌روزرسانی را بررسی کنید.');
             redirect('/update');
         }
+
         try {
-            $package = Updater::downloadPackage(ROOT_PATH, $manifest);
-            $version = Updater::stage(ROOT_PATH, $package);
+            $package = Updater::downloadPackage($root, $manifest);
+            $version = Updater::stage($root, $package);
         } catch (RuntimeException $e) {
-            Session::flash('error', 'آماده‌سازی بسته انجام نشد: ' . $e->getMessage());
+            Session::flash(
+                'error',
+                'دانلود خودکار ممکن نشد: ' . $e->getMessage()
+                . ' — فایل ZIP را در بخش «نصب با فایل ZIP» همین صفحه آپلود کنید.'
+            );
             redirect('/update');
         }
 
-        Session::flash('success', 'نسخه ' . $version . ' آماده نصب است.');
-        redirect('/update');
+        $this->install($version);
     }
 
     public function upload(): void
@@ -110,46 +108,52 @@ final class UpdateController extends Controller
         try {
             $version = Updater::stage(ROOT_PATH, $package);
         } catch (RuntimeException $e) {
-            Session::flash('error', 'بسته خوانده نشد: ' . $e->getMessage());
+            Session::flash('error', 'این فایل بسته برنامه نیست: ' . $e->getMessage());
             redirect('/update');
         }
 
-        Session::flash('success', 'نسخه ' . $version . ' آماده نصب است.');
-        redirect('/update');
+        $this->install($version);
     }
 
-    public function apply(): void
+    /** اجرای مهاجرت‌های پایگاه داده، اگر نصب فایل‌ها انجام شده و مهاجرت مانده باشد. */
+    public function database(): void
     {
-        try {
-            $result = Updater::apply(ROOT_PATH);
-        } catch (RuntimeException $e) {
-            Session::flash('error', 'به‌روزرسانی انجام نشد: ' . $e->getMessage());
-            redirect('/update');
-        }
-
+        $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
         Session::flash(
             'success',
-            'فایل‌های نسخه ' . $result['version'] . ' جایگزین شد (' . $result['files']
-            . ' فایل). حالا مهاجرت‌های پایگاه داده را اجرا کنید.'
+            $applied === []
+                ? 'مهاجرت جدیدی نبود؛ پایگاه داده به‌روز است.'
+                : 'مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied)
         );
         redirect('/update');
     }
 
-    public function database(): void
+    /** جایگزینی فایل‌ها و بعد مهاجرت، با پیام روشن. */
+    private function install(string $version): void
     {
-        $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
-        if ($applied === []) {
-            Session::flash('success', 'مهاجرت جدیدی نبود؛ پایگاه داده به‌روز است.');
-        } else {
-            Session::flash('success', 'مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied));
+        try {
+            $result = Updater::apply(ROOT_PATH);
+        } catch (RuntimeException $e) {
+            Session::flash('error', 'جایگزینی فایل‌ها انجام نشد: ' . $e->getMessage());
+            redirect('/update');
         }
-        redirect('/update');
-    }
 
-    public function discard(): void
-    {
-        Updater::discard(ROOT_PATH);
-        Session::flash('success', 'بسته آماده نصب حذف شد.');
+        try {
+            $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
+        } catch (Throwable $e) {
+            Session::flash(
+                'error',
+                'فایل‌ها به‌روز شدند، اما مهاجرت پایگاه داده انجام نشد: ' . $e->getMessage()
+                . ' — در همین صفحه دکمه «اجرای مهاجرت‌ها» را بزنید.'
+            );
+            redirect('/update');
+        }
+
+        $message = 'نسخه ' . $version . ' نصب شد (' . $result['files'] . ' فایل).';
+        $message .= $applied === []
+            ? ' پایگاه داده به‌روز بود.'
+            : ' مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied);
+        Session::flash('success', $message);
         redirect('/update');
     }
 }

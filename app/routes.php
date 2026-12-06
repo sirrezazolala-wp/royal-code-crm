@@ -52,12 +52,9 @@ $router->post('/users', [UserController::class, 'store'], 'admin');
 $router->post('/users/{id}/toggle', [UserController::class, 'toggle'], 'admin');
 
 $router->get('/update', [UpdateController::class, 'index'], 'admin');
-$router->post('/update/check', [UpdateController::class, 'check'], 'admin');
-$router->post('/update/fetch', [UpdateController::class, 'fetch'], 'admin');
+$router->post('/update/run', [UpdateController::class, 'run'], 'admin');
 $router->post('/update/upload', [UpdateController::class, 'upload'], 'admin');
-$router->post('/update/apply', [UpdateController::class, 'apply'], 'admin');
 $router->post('/update/database', [UpdateController::class, 'database'], 'admin');
-$router->post('/update/discard', [UpdateController::class, 'discard'], 'admin');
 $router->get('/account/password', [UserController::class, 'passwordForm']);
 $router->post('/account/password', [UserController::class, 'changePassword']);
 

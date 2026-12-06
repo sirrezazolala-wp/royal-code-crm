@@ -29,6 +29,8 @@ final class Updater
 {
     public const MAX_BYTES = 20971520;
 
+    public const DEFAULT_REPO = 'https://github.com/sirrezazolala-wp/royal-code-crm';
+
     public const DEFAULT_MANIFEST = 'https://raw.githubusercontent.com/sirrezazolala-wp/royal-code-crm/main/version.json';
 
     /** پوشههایی که با بهروزرسانی جایگزین میشوند. */
@@ -83,9 +85,26 @@ final class Updater
         if (!preg_match('#^https://#i', $url)) {
             $url = self::DEFAULT_MANIFEST;
         }
+
+        $repo = isset($settings['repo_url']) && is_string($settings['repo_url'])
+            ? trim($settings['repo_url'])
+            : self::DEFAULT_REPO;
+        if (!preg_match('#^https://#i', $repo)) {
+            $repo = self::DEFAULT_REPO;
+        }
+
+        $zip = isset($settings['zip_url']) && is_string($settings['zip_url'])
+            ? trim($settings['zip_url'])
+            : $repo . '/archive/refs/heads/main.zip';
+        if (!preg_match('#^https://#i', $zip)) {
+            $zip = $repo . '/archive/refs/heads/main.zip';
+        }
+
         $maxBytes = (int) ($settings['max_bytes'] ?? self::MAX_BYTES);
         return [
             'manifest_url' => $url,
+            'repo_url' => $repo,
+            'zip_url' => $zip,
             'token' => isset($settings['token']) && is_string($settings['token']) ? trim($settings['token']) : '',
             'max_bytes' => $maxBytes > 0 ? $maxBytes : self::MAX_BYTES,
         ];
@@ -213,16 +232,15 @@ final class Updater
 
     /**
      * بسته نسخه جدید را دانلود می‌کند و مسیر فایل را برمی‌گرداند.
+     * اگر نشانی بسته در فایل نسخه‌ها نباشد، از تنظیمات به‌روزرسانی خوانده می‌شود.
      *
      * @param array{version: string, zip: string} $manifest
      */
     public static function downloadPackage(string $root, array $manifest): string
     {
         $settings = self::settings($root);
-        if ($manifest['zip'] === '') {
-            throw new RuntimeException('در فایل نسخه‌ها نشانی بسته نیست؛ فایل ZIP را آپلود کنید.');
-        }
-        $body = self::fetch($manifest['zip'], $settings['token'], $settings['max_bytes']);
+        $url = $manifest['zip'] === '' ? $settings['zip_url'] : $manifest['zip'];
+        $body = self::fetch($url, $settings['token'], $settings['max_bytes']);
         if (!str_starts_with($body, 'PK')) {
             throw new RuntimeException(
                 'فایل دانلودی ZIP نیست. اگر مخزن خصوصی است، فایل ZIP را از گیت‌هاب بگیرید و آپلود کنید.'

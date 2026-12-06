@@ -3,48 +3,62 @@
     <span class="badge">نسخه <?= fa($current) ?></span>
 </div>
 
-<?php if (!$hasZip): ?>
+<p class="muted">
+    کاری که تا حالا می‌کردی — پاک کردن و نصب دوباره — دیگر لازم نیست.
+    یکی از دو راه زیر را انتخاب کن؛ هر دو یک کار می‌کنند و داده‌ها دست نمی‌خورند.
+</p>
+
+<?php if ($manifest !== null && $newer): ?>
     <div class="alert alert-warning">
-        افزونه <code>zip</code> روی این هاست فعال نیست؛ جایگزینی خودکار فایل‌ها ممکن نیست.
-        از پشتیبانی هاست بخواهید آن را فعال کند، یا فایل‌ها را با File Manager جایگزین کنید.
+        نسخه تازه <strong><?= fa($manifest['version']) ?></strong> آماده است.
+        <?php if ($manifest['notes'] !== ''): ?> (<?= e($manifest['notes']) ?>)<?php endif; ?>
+    </div>
+<?php elseif ($manifest !== null): ?>
+    <div class="notice">برنامه به‌روز است (نسخه <?= fa($current) ?>).</div>
+<?php endif; ?>
+
+<div class="card">
+    <h2>راه اول: یک دکمه</h2>
+    <p>همین دکمه را بزن: نسخه را بررسی می‌کند، بسته را می‌گیرد، فایل‌ها را عوض می‌کند و پایگاه داده را هم به‌روز می‌کند.</p>
+    <form method="post" action="<?= e(url('/update/run')) ?>" class="inline">
+        <?= csrf_field() ?>
+        <button class="btn btn-primary" type="submit" <?= $hasZip ? '' : 'disabled' ?>>بررسی و به‌روزرسانی</button>
+    </form>
+    <p class="muted">
+        اگر هاست اجازه دانلود ندهد یا مخزن خصوصی باشد، این دکمه پیام خطا می‌دهد؛ برو سراغ راه دوم.
+    </p>
+</div>
+
+<div class="card">
+    <h2>راه دوم: با فایل ZIP (اگر راه اول خطا داد)</h2>
+    <ol>
+        <li>
+            <a href="<?= e($settings['zip_url']) ?>" target="_blank" rel="noopener">این فایل را دانلود کن</a>.
+            اگر گیت‌هاب رمز خواست، با همان حساب وارد شو.
+        </li>
+        <li>همان فایل را در کادر زیر انتخاب کن.</li>
+        <li><strong>نصب</strong> را بزن. بقیه کارها خودکار است.</li>
+    </ol>
+    <form method="post" action="<?= e(url('/update/upload')) ?>" enctype="multipart/form-data" class="stack">
+        <?= csrf_field() ?>
+        <input type="file" name="package" accept=".zip,application/zip" required>
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit">نصب</button>
+        </div>
+    </form>
+</div>
+
+<?php if (!$hasZip): ?>
+    <div class="alert alert-danger">
+        روی این هاست افزونه <code>zip</code> خاموش است، پس هیچ‌کدام از دو راه کار نمی‌کند.
+        از پشتیبانی هاست بخواه آن را روشن کند (وگرنه باید با File Manager فایل‌ها را عوض کنی).
     </div>
 <?php endif; ?>
 
-<div class="cards">
-    <div class="card">
-        <div class="stat">
-            <span class="stat-label">نسخه فایل‌ها</span>
-            <span class="stat-value"><?= fa($current) ?></span>
-        </div>
-    </div>
-    <div class="card">
-        <div class="stat">
-            <span class="stat-label">نسخه آماده نصب</span>
-            <span class="stat-value"><?= $staged === null ? '—' : fa($staged) ?></span>
-        </div>
-    </div>
-    <div class="card">
-        <div class="stat">
-            <span class="stat-label">مهاجرت در انتظار</span>
-            <span class="stat-value"><?= fa((string) count($pending)) ?></span>
-        </div>
-    </div>
-    <div class="card">
-        <div class="stat">
-            <span class="stat-label">آخرین بررسی</span>
-            <span class="stat-value" style="font-size:16px">
-                <?= $manifest === null || $manifest['checked_at'] === '' ? '—' : e(fmt_datetime($manifest['checked_at'])) ?>
-            </span>
-        </div>
-    </div>
-</div>
-
 <?php if ($pending !== []): ?>
     <div class="card">
-        <h2>مهاجرت‌های در انتظار پایگاه داده</h2>
-        <div class="alert alert-warning">
-            تا اجرای این مهاجرت‌ها، برنامه و پایگاه داده هم‌سطح نیستند. پیش از اجرا از پایگاه داده پشتیبان بگیرید.
-        </div>
+        <h2>پایگاه داده هنوز به‌روز نشده است</h2>
+        <p>این فایل‌ها هنوز روی پایگاه داده اجرا نشده‌اند:</p>
         <ul class="list">
             <?php foreach ($pending as $name): ?>
                 <li><code><?= e($name) ?></code></li>
@@ -57,105 +71,28 @@
     </div>
 <?php endif; ?>
 
-<?php if ($staged !== null): ?>
-    <div class="card">
-        <h2>نسخه <?= fa($staged) ?> آماده نصب است</h2>
-        <?php if ($manifest !== null && $manifest['notes'] !== ''): ?>
-            <p class="muted"><?= e($manifest['notes']) ?></p>
-        <?php endif; ?>
-        <p>
-            با دکمه زیر فایل‌های برنامه جایگزین می‌شوند. فایل <code>config/config.php</code> و پوشه
-            <code>storage</code> دست نمی‌خورند و از فایل‌های فعلی پشتیبان گرفته می‌شود.
-            داده‌های مشتریان هم دست نمی‌خورند؛ فقط مهاجرت‌های جدید روی پایگاه داده اجرا می‌شوند.
-        </p>
-        <p class="muted">قبل از این کار از پایگاه داده پشتیبان بگیرید: <code>docs/backup-restore.md</code></p>
-        <div class="actions">
-            <form method="post" action="<?= e(url('/update/apply')) ?>" class="inline">
-                <?= csrf_field() ?>
-                <button class="btn btn-primary" type="submit">جایگزینی فایل‌ها</button>
-            </form>
-            <form method="post" action="<?= e(url('/update/discard')) ?>" class="inline">
-                <?= csrf_field() ?>
-                <button class="btn" type="submit">انصراف</button>
-            </form>
-        </div>
-    </div>
-<?php endif; ?>
+<div class="alert alert-warning">
+    قبل از هر به‌روزرسانی، از پایگاه داده پشتیبان بگیر. فایل‌ها خودکار پشتیبان می‌شوند، ولی داده‌های مشتریان را
+    باید خودت پشتیبان بگیری: <code>docs/backup-restore.md</code>
+</div>
 
-<div class="card">
-    <h2>بررسی نسخه جدید</h2>
-    <?php if ($manifest === null): ?>
-        <p class="muted">هنوز بررسی نشده است.</p>
-    <?php else: ?>
-        <p>
-            آخرین نسخه بررسی‌شده: <strong><?= fa($manifest['version']) ?></strong>
-            <?php if ($manifest['released'] !== ''): ?>
-                <span class="muted">(<?= e($manifest['released']) ?>)</span>
-            <?php endif; ?>
-            <?php if ($newer): ?>
-                <span class="badge">تازه‌تر از نسخه فعلی</span>
-            <?php endif; ?>
-        </p>
-        <?php if ($manifest['notes'] !== ''): ?>
-            <p class="muted"><?= e($manifest['notes']) ?></p>
-        <?php endif; ?>
-    <?php endif; ?>
-    <div class="actions">
-        <form method="post" action="<?= e(url('/update/check')) ?>" class="inline">
-            <?= csrf_field() ?>
-            <button class="btn" type="submit">بررسی به‌روزرسانی</button>
-        </form>
-        <?php if ($canDownload): ?>
-            <form method="post" action="<?= e(url('/update/fetch')) ?>" class="inline">
-                <?= csrf_field() ?>
-                <button class="btn" type="submit">
-                    <?= $newer
-                        ? 'دانلود و آماده‌سازی نسخه ' . fa($manifest['version'])
-                        : 'دانلود دوباره نسخه ' . fa($manifest['version']) ?>
-                </button>
-            </form>
-        <?php endif; ?>
-    </div>
-    <p class="muted">
+<details class="card">
+    <summary>جزئیات (لازم نیست بخوانی)</summary>
+    <p>
+        نسخه فایل‌ها: <code><?= e($current) ?></code><br>
+        آخرین بررسی: <?= $manifest === null || $manifest['checked_at'] === '' ? '—' : e(fmt_datetime($manifest['checked_at'])) ?><br>
         فایل نسخه‌ها: <code><?= e($settings['manifest_url']) ?></code>
-        (در <code>config/update.php</code> تغییر می‌کند)
     </p>
-</div>
-
-<div class="card">
-    <h2>بارگذاری فایل ZIP</h2>
-    <p class="muted">
-        اگر دانلود خودکار ممکن نیست (مثلاً مخزن خصوصی است)، در گیت‌هاب
-        <strong>Code → Download ZIP</strong> را بزنید و همان فایل را اینجا بفرستید.
-        همین فایل را می‌توانید به کسی بدهید که پنل را اداره می‌کند.
-    </p>
-    <form method="post" action="<?= e(url('/update/upload')) ?>" enctype="multipart/form-data" class="stack">
-        <?= csrf_field() ?>
-        <label>فایل بسته (ZIP)
-            <input type="file" name="package" accept=".zip,application/zip" required>
-        </label>
-        <div class="form-actions">
-            <button class="btn" type="submit">بارگذاری و آماده‌سازی</button>
-        </div>
-    </form>
-</div>
-
-<div class="card">
-    <h2>پشتیبان فایل‌ها</h2>
     <?php if ($backups === []): ?>
-        <p class="muted">هنوز پشتیبانی ساخته نشده است.</p>
+        <p class="muted">هنوز پشتیبانی از فایل‌ها گرفته نشده است.</p>
     <?php else: ?>
+        <p class="muted">پشتیبان فایل‌های قبلی:</p>
         <ul class="list">
             <?php foreach ($backups as $backup): ?>
                 <li><code><?= e($backup) ?></code></li>
             <?php endforeach; ?>
         </ul>
-        <p class="muted">
-            بازگردانی از ترمینال: <code>php bin/update.php restore <?= e($backups[0]) ?></code>
-        </p>
+        <p class="muted">بازگردانی: <code>php bin/update.php restore <?= e($backups[0]) ?></code></p>
     <?php endif; ?>
-    <p class="muted">
-        هر به‌روزرسانی، فایل‌های قبلی را در <code>storage/backups/files-…</code> نگه می‌دارد.
-        راهنمای کامل: <code>docs/update.md</code>
-    </p>
-</div>
+    <p class="muted">راهنمای کامل: <code>docs/update.md</code></p>
+</details>

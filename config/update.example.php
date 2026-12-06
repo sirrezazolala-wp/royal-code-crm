@@ -9,6 +9,8 @@ declare(strict_types=1);
  */
 return [
     // نشانی فایل نسخهها. اگر مخزن عمومی باشد، همین نشانی کار میکند.
+    'repo_url' => 'https://github.com/sirrezazolala-wp/royal-code-crm',
+    'zip_url' => 'https://github.com/sirrezazolala-wp/royal-code-crm/archive/refs/heads/main.zip',
     'manifest_url' => 'https://raw.githubusercontent.com/sirrezazolala-wp/royal-code-crm/main/version.json',
 
     // توکن گیتهاب؛ فقط اگر نشانی خصوصی است و توکن لازم دارد.
