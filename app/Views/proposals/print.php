@@ -48,4 +48,4 @@
     <ul><?php foreach (text_lines($version['dependencies']) as $item): ?><li><?= e($item) ?></li><?php endforeach; ?></ul>
 </article>
 
-<script src="<?= e(url('/assets/print.js')) ?>"></script>
+<script src="<?= e(asset('/assets/print.js')) ?>"></script>

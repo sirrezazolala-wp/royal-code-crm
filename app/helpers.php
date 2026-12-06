@@ -36,6 +36,18 @@ function url(string $path = '/'): string
     return $base . '/' . ltrim($path, '/');
 }
 
+/**
+ * نشانی یک فایل عمومی (CSS، JS، فونت) با نسخه، تا پس از به‌روزرسانی
+ * مرورگر فایل تازه را بگیرد و از کش قدیمی استفاده نکند.
+ */
+function asset(string $path): string
+{
+    $path = '/' . ltrim($path, '/');
+    $file = ROOT_PATH . '/public' . $path;
+    $version = is_file($file) ? (int) filemtime($file) : 0;
+    return url($path) . ($version > 0 ? '?v=' . $version : '');
+}
+
 function csrf_field(): string
 {
     return '<input type="hidden" name="_token" value="' . e(Csrf::token()) . '">';

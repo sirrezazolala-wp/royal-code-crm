@@ -4,8 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#1d4ed8">
     <title>CRM رویال‌کد</title>
-    <link rel="stylesheet" href="<?= e(url('/assets/app.css')) ?>">
+    <link rel="preload" href="<?= e(url('/assets/fonts/IRANSansXFaNum-Regular.woff2')) ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
 </head>
 <body>
 <?php if ($user !== null): ?>
