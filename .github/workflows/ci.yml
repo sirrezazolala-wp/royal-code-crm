@@ -16,7 +16,7 @@ jobs:
           extensions: mbstring, pdo_mysql
 
       - name: Syntax check
-        run: find app bin config public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find . -path ./.git -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Unit tests
         run: php tests/run.php

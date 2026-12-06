@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RoyalCrm\Controllers;
 
 use RoyalCrm\Core\Database;
+use RoyalCrm\Core\Installer;
 use RoyalCrm\Core\Migrator;
 use RoyalCrm\Core\Session;
 use RoyalCrm\Core\View;
@@ -56,6 +57,9 @@ final class SetupController extends Controller
             $this->view('setup/index', ['form' => $_POST, 'errors' => $e->errors]);
             return;
         }
+
+        // نصب کامل شد؛ از این پس installer کاری نمی‌کند و bootstrap برنامه را اجرا می‌کند.
+        Installer::lock(ROOT_PATH);
 
         Session::flash('success', 'حساب مدیر ساخته شد. اکنون وارد شوید.');
         redirect('/login');

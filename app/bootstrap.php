@@ -4,32 +4,29 @@ declare(strict_types=1);
 
 define('ROOT_PATH', dirname(__DIR__));
 
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'RoyalCrm\\';
-    if (!str_starts_with($class, $prefix)) {
-        return;
-    }
-    $file = __DIR__ . '/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
-    if (is_file($file)) {
-        require $file;
-    }
-});
-
-if (!is_file(ROOT_PATH . '/config/config.php')) {
-    $message = 'فایل config/config.php ساخته نشده است. از config/config.example.php یک کپی بسازید و مقادیر را تنظیم کنید.';
-    if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, $message . PHP_EOL);
-        exit(1);
-    }
-    http_response_code(500);
-    exit($message);
-}
-
-require __DIR__ . '/helpers.php';
+require __DIR__ . '/autoload.php';
 
 date_default_timezone_set('UTC');
 mb_internal_encoding('UTF-8');
 error_reporting(E_ALL);
+
+// تا نصب کامل نشده (تنظیمات ساخته نشده یا قفل نصب وجود ندارد) هر آدرسی
+// صفحه نصب را نشان می‌دهد؛ مثل وردپرس. تنها استثنا /setup است که برای
+// نصب دستی (بدون installer) باز می‌ماند.
+$requestPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+if (!is_file(ROOT_PATH . '/config/config.php')
+    || (!is_file(ROOT_PATH . '/config/installed.lock') && !str_ends_with(rtrim($requestPath, '/'), '/setup'))
+) {
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, 'برنامه نصب نشده است. php bin/install.php را اجرا کنید.' . PHP_EOL);
+        exit(1);
+    }
+    require __DIR__ . '/install-page.php';
+    exit;
+}
+
+require __DIR__ . '/helpers.php';
+
 ini_set('display_errors', config('app.debug', false) ? '1' : '0');
 
 set_exception_handler(static function (Throwable $e): void {

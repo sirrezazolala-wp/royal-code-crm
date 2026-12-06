@@ -4,6 +4,7 @@
 
 | لایه | مسیر | مسئولیت |
 |---|---|---|
+| نصب | `public/install.php`، `app/install-page.php`، `app/Core/Installer.php` | ساخت `config.php`، جداول و اولین مدیر؛ بدون نیاز به ترمینال |
 | مسیریابی | `app/routes.php`، `app/Core/Router.php` | تعریف مسیرها و سطح دسترسی (`guest`، `user`، `admin`) |
 | کنترلر | `app/Controllers` | خواندن ورودی، صدا زدن سرویس، انتخاب صفحه |
 | سرویس | `app/Services` | قواعد کسب‌وکار، اعتبارسنجی و تراکنش |

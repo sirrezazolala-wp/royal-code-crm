@@ -1,0 +1,32 @@
+# فقط برای وقتی که Document Root روی همین پوشه پروژه است.
+# حالت توصیه‌شده: Document Root = پوشه public (فایل public/.htaccess).
+#
+# اگر Document Root را نمی‌توانید عوض کنید، با این فایل برنامه از همین پوشه
+# اجرا می‌شود: آدرس‌ها به index.php می‌روند، فایل‌های عمومی از public سرو
+# می‌شوند و پوشه‌های داخلی از دسترس وب بیرون می‌مانند.
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # پوشه‌های داخلی و فایل‌های گیت هرگز از وب خوانده نشوند
+    RewriteRule ^(?:app|bin|config|database|docs|tests)(?:/|$) - [F,L]
+    RewriteRule ^\.git(?:/|$) - [F,L]
+    RewriteRule ^\.github(?:/|$) - [F,L]
+
+    # فایل‌های عمومی از پوشه public سرو می‌شوند
+    RewriteRule ^assets/(.*)$ public/assets/$1 [L]
+
+    # بقیه درخواست‌ها به index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "same-origin"
+    Header always set Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'"
+</IfModule>
+
+Options -Indexes
