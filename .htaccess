@@ -9,7 +9,7 @@
     RewriteEngine On
 
     # پوشه‌های داخلی و فایل‌های گیت هرگز از وب خوانده نشوند
-    RewriteRule ^(?:app|bin|config|database|docs|tests)(?:/|$) - [F,L]
+    RewriteRule ^(?:app|bin|config|database|docs|storage|tests)(?:/|$) - [F,L]
     RewriteRule ^\.git(?:/|$) - [F,L]
     RewriteRule ^\.github(?:/|$) - [F,L]
 

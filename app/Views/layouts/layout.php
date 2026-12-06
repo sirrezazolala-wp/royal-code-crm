@@ -17,6 +17,7 @@
             <a href="<?= e(url('/leads/new')) ?>">ثبت مشتری</a>
             <?php if ($user['role'] === 'admin'): ?>
                 <a href="<?= e(url('/users')) ?>">کاربران</a>
+                <a href="<?= e(url('/update')) ?>">به‌روزرسانی</a>
                 <a href="<?= e(url('/export/leads.csv')) ?>">خروجی CSV</a>
             <?php endif; ?>
             <a href="<?= e(url('/account/password')) ?>"><?= e($user['display_name']) ?></a>

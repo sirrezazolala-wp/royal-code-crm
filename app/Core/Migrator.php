@@ -16,6 +16,25 @@ final class Migrator
     /** @return list<string> نام فایل‌هایی که در این اجرا اعمال شدند */
     public static function run(PDO $pdo, string $dir): array
     {
+        $applied = [];
+        foreach (self::pending($pdo, $dir) as $name) {
+            foreach (self::statements((string) file_get_contents(rtrim($dir, '/') . '/' . $name)) as $sql) {
+                $pdo->exec($sql);
+            }
+            $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP())');
+            $stmt->execute([$name]);
+            $applied[] = $name;
+        }
+        return $applied;
+    }
+
+    /**
+     * فایل‌های مهاجرتی که هنوز اجرا نشده‌اند، به ترتیب نام.
+     *
+     * @return list<string>
+     */
+    public static function pending(PDO $pdo, string $dir): array
+    {
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS schema_migrations (
                 version VARCHAR(100) NOT NULL,
@@ -28,20 +47,14 @@ final class Migrator
         $files = glob(rtrim($dir, '/') . '/*.sql') ?: [];
         sort($files, SORT_STRING);
 
-        $applied = [];
+        $pending = [];
         foreach ($files as $file) {
             $name = basename($file);
-            if (in_array($name, $done, true)) {
-                continue;
+            if (!in_array($name, $done, true)) {
+                $pending[] = $name;
             }
-            foreach (self::statements((string) file_get_contents($file)) as $sql) {
-                $pdo->exec($sql);
-            }
-            $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP())');
-            $stmt->execute([$name]);
-            $applied[] = $name;
         }
-        return $applied;
+        return $pending;
     }
 
     /**

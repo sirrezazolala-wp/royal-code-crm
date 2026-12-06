@@ -21,7 +21,7 @@ if (str_contains($path, '..')) {
     exit('درخواست نامعتبر.');
 }
 
-if (preg_match('#^/(?:app|bin|config|database|docs|tests|\.git|\.github)(?:/|$)#', $path)) {
+if (preg_match('#^/(?:app|bin|config|database|docs|storage|tests|\.git|\.github)(?:/|$)#', $path)) {
     http_response_code(403);
     exit('دسترسی ممنوع.');
 }

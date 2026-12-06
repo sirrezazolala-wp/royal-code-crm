@@ -8,6 +8,7 @@ use RoyalCrm\Controllers\ExportController;
 use RoyalCrm\Controllers\LeadController;
 use RoyalCrm\Controllers\ProposalController;
 use RoyalCrm\Controllers\SetupController;
+use RoyalCrm\Controllers\UpdateController;
 use RoyalCrm\Controllers\UserController;
 use RoyalCrm\Core\Router;
 
@@ -49,6 +50,14 @@ $router->get('/proposals/{id}/print', [ProposalController::class, 'print']);
 $router->get('/users', [UserController::class, 'index'], 'admin');
 $router->post('/users', [UserController::class, 'store'], 'admin');
 $router->post('/users/{id}/toggle', [UserController::class, 'toggle'], 'admin');
+
+$router->get('/update', [UpdateController::class, 'index'], 'admin');
+$router->post('/update/check', [UpdateController::class, 'check'], 'admin');
+$router->post('/update/fetch', [UpdateController::class, 'fetch'], 'admin');
+$router->post('/update/upload', [UpdateController::class, 'upload'], 'admin');
+$router->post('/update/apply', [UpdateController::class, 'apply'], 'admin');
+$router->post('/update/database', [UpdateController::class, 'database'], 'admin');
+$router->post('/update/discard', [UpdateController::class, 'discard'], 'admin');
 $router->get('/account/password', [UserController::class, 'passwordForm']);
 $router->post('/account/password', [UserController::class, 'changePassword']);
 
