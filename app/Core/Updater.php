@@ -345,6 +345,9 @@ final class Updater
     public static function normalizeEntry(string $entry, string $prefix): ?string
     {
         $name = str_replace('\\', '/', $entry);
+        if (str_starts_with($name, '/') || preg_match('#^[A-Za-z]:#', $name) === 1) {
+            return null;
+        }
         if ($prefix !== '' && str_starts_with($name, $prefix)) {
             $name = substr($name, strlen($prefix));
         }

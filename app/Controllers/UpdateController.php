@@ -44,7 +44,11 @@ final class UpdateController extends Controller
             $manifest = Updater::fetchManifest(ROOT_PATH);
             Updater::saveManifest(ROOT_PATH, $manifest);
         } catch (RuntimeException $e) {
-            Session::flash('error', 'بررسی به‌روزرسانی انجام نشد: ' . $e->getMessage());
+            Session::flash(
+                'error',
+                'بررسی به‌روزرسانی انجام نشد: ' . $e->getMessage()
+                . ' — اگر مخزن خصوصی است یا دانلود بسته‌است، فایل ZIP را از گیت‌هاب بگیرید و در همین صفحه آپلود کنید.'
+            );
             redirect('/update');
         }
 
