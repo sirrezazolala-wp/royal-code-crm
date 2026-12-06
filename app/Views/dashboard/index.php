@@ -1,0 +1,43 @@
+<?php
+$cards = [
+    ['preset' => 'active', 'label' => 'مشتریان بالقوه فعال', 'key' => 'active_count'],
+    ['preset' => 'new', 'label' => 'درخواست‌های جدید', 'key' => 'new_requests'],
+    ['preset' => 'consult_today', 'label' => 'مشاوره‌های امروز', 'key' => 'consult_today'],
+    ['preset' => 'followup_today', 'label' => 'پیگیری‌های امروز', 'key' => 'followup_today'],
+    ['preset' => 'overdue', 'label' => 'پیگیری‌های عقب‌افتاده', 'key' => 'overdue'],
+    ['preset' => 'pending_proposal', 'label' => 'پیشنهادهای در انتظار تصمیم', 'key' => 'pending_proposal'],
+    ['preset' => 'ready_contract', 'label' => 'مشتریان آماده قرارداد', 'key' => 'ready_contract'],
+];
+?>
+<div class="page-head">
+    <h1>داشبورد</h1>
+</div>
+
+<div class="cards">
+    <?php foreach ($cards as $card): ?>
+        <a class="card stat" href="<?= e(url('/leads?preset=' . $card['preset'])) ?>">
+            <span class="stat-label"><?= e($card['label']) ?></span>
+            <strong class="stat-value"><?= fa($counts[$card['key']] ?? 0) ?></strong>
+        </a>
+    <?php endforeach; ?>
+</div>
+
+<section class="card">
+    <h2>آخرین تعاملات</h2>
+    <?php if ($recent === []): ?>
+        <p class="muted">هنوز تعاملی ثبت نشده است.</p>
+    <?php else: ?>
+        <ul class="list">
+            <?php foreach ($recent as $item): ?>
+                <li>
+                    <a href="<?= e(url('/leads/' . $item['lead_id'])) ?>"><?= e($item['full_name']) ?></a>
+                    <span class="badge"><?= e(interaction_type_label((string) $item['type'])) ?></span>
+                    <?php if (!empty($item['result'])): ?>
+                        <span><?= e($item['result']) ?></span>
+                    <?php endif; ?>
+                    <time class="muted"><?= fmt_datetime((string) $item['occurred_at']) ?></time>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+</section>

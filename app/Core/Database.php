@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace RoyalCrm\Core;
+
+use PDO;
+use PDOStatement;
+use Throwable;
+
+/**
+ * اتصال PDO یکتا. همه پرس‌وجوها با پارامتر اجرا می‌شوند.
+ */
+final class Database
+{
+    private static ?PDO $pdo = null;
+
+    public static function pdo(): PDO
+    {
+        self::$pdo ??= self::connect((array) config('db', []));
+        return self::$pdo;
+    }
+
+    /**
+     * اتصال جدید با تنظیمات داده‌شده (برای مهاجرت و تست).
+     *
+     * @param array<string, mixed> $db
+     */
+    public static function connect(array $db): PDO
+    {
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'], (int) $db['port'], $db['name']);
+        return new PDO($dsn, (string) $db['user'], (string) $db['password'], [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::MYSQL_ATTR_INIT_COMMAND => "SET time_zone = '+00:00'",
+        ]);
+    }
+
+    /** جایگزینی اتصال فعلی؛ فقط برای تست‌ها. */
+    public static function setConnection(PDO $pdo): void
+    {
+        self::$pdo = $pdo;
+    }
+
+    /** @param array<int|string, mixed> $params */
+    public static function run(string $sql, array $params = []): PDOStatement
+    {
+        $stmt = self::pdo()->prepare($sql);
+        $stmt->execute($params);
+        return $stmt;
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     * @return list<array<string, mixed>>
+     */
+    public static function select(string $sql, array $params = []): array
+    {
+        return self::run($sql, $params)->fetchAll();
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    public static function one(string $sql, array $params = []): ?array
+    {
+        $row = self::run($sql, $params)->fetch();
+        return $row === false ? null : $row;
+    }
+
+    /** @param array<int|string, mixed> $params */
+    public static function execute(string $sql, array $params = []): int
+    {
+        return self::run($sql, $params)->rowCount();
+    }
+
+    /** @param array<int|string, mixed> $params */
+    public static function insert(string $sql, array $params = []): int
+    {
+        self::run($sql, $params);
+        return (int) self::pdo()->lastInsertId();
+    }
+
+    /**
+     * درج یک ردیف. نام جدول و ستون‌ها فقط از کد می‌آیند، هرگز از ورودی کاربر.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function insertRow(string $table, array $row): int
+    {
+        $columns = array_keys($row);
+        $sql = sprintf(
+            'INSERT INTO %s (%s) VALUES (%s)',
+            $table,
+            implode(', ', $columns),
+            implode(', ', array_fill(0, count($columns), '?'))
+        );
+        return self::insert($sql, array_values($row));
+    }
+
+    /**
+     * اجرای کار در یک تراکنش. تراکنش‌ها تودرتو نیستند.
+     *
+     * @param callable(): mixed $work
+     */
+    public static function transaction(callable $work): mixed
+    {
+        $pdo = self::pdo();
+        $pdo->beginTransaction();
+        try {
+            $result = $work();
+            $pdo->commit();
+            return $result;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+}
