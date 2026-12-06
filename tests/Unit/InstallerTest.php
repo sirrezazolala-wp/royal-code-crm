@@ -110,26 +110,4 @@ final class InstallerTest extends TestCase
             $this->assertTrue(is_bool($requirement['ok']), 'وضعیت هر بررسی باید بولی باشد');
         }
     }
-
-    public function testInstallKeyFileIsRequiredAndCompared(): void
-    {
-        $root = sys_get_temp_dir() . '/crm-installer-' . bin2hex(random_bytes(4));
-        mkdir($root . '/config', 0777, true);
-
-        try {
-            $this->assertTrue(!Installer::keyExists($root), 'بدون فایل کلید نباید کلیدی وجود داشته باشد');
-            $this->assertTrue(!Installer::keyMatches($root, 'anything'), 'بدون فایل کلید نباید نصب ممکن باشد');
-
-            $key = bin2hex(random_bytes(16));
-            file_put_contents($root . '/config/install.key', $key . "\n");
-
-            $this->assertTrue(Installer::keyExists($root), 'کلید نوشته‌شده پیدا نشد');
-            $this->assertTrue(Installer::keyMatches($root, $key), 'کلید درست قبول نشد');
-            $this->assertTrue(!Installer::keyMatches($root, str_repeat('b', 32)), 'کلید اشتباه قبول شد');
-        } finally {
-            @unlink($root . '/config/install.key');
-            @rmdir($root . '/config');
-            @rmdir($root);
-        }
-    }
 }

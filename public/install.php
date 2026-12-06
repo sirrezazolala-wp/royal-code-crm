@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 /*
- * نصب‌کننده CRM رویال‌کد.
+ * نصب‌کننده CRM رویال‌کد — مثل نصب وردپرس: یک فرم، یک دکمه.
  *
  * آدرس: https://<دامنه>/install.php   یا   http://localhost:8000/install.php
  *
- * سه گام: پیش‌نیازها، تنظیمات پایگاه داده، ساخت اولین حساب مدیر.
- * پس از پایان نصب، این فایل را از هاست پاک کنید.
+ * اطلاعات پایگاه داده و حساب مدیر را وارد کنید؛ تنظیمات، جداول و اولین مدیر
+ * خودکار ساخته می‌شوند. پس از پایان نصب، این فایل را از هاست پاک کنید.
  *
  * این فایل مستقل از app/bootstrap.php کار می‌کند، چون در نصب تازه هنوز
  * config/config.php وجود ندارد و bootstrap بدون آن متوقف می‌شود.
@@ -17,7 +17,6 @@ declare(strict_types=1);
 use RoyalCrm\Core\Database;
 use RoyalCrm\Core\Installer;
 use RoyalCrm\Support\ConfigFile;
-use RoyalCrm\Support\Persian;
 use RoyalCrm\Support\ValidationException;
 use RoyalCrm\Support\Validator;
 
@@ -88,18 +87,6 @@ function ins_csrf_field(): string
     return '<input type="hidden" name="_token" value="' . h(INSTALL_CSRF) . '">';
 }
 
-function ins_steps(int $active): string
-{
-    $labels = [1 => 'پیش‌نیازها', 2 => 'پایگاه داده', 3 => 'حساب مدیر'];
-    $parts = [];
-    foreach ($labels as $number => $label) {
-        $class = $number === $active ? 'badge' : 'badge badge-muted';
-        $parts[] = '<span class="' . $class . '">'
-            . h(Persian::digits((string) $number) . '. ' . $label) . '</span>';
-    }
-    return '<p class="filters">' . implode('', $parts) . '</p>';
-}
-
 /** بازگشت به همین صفحه؛ پس از هر POST تا Refresh دوباره فرم را نفرستد. */
 function ins_redirect(): never
 {
@@ -139,10 +126,6 @@ $existing = ConfigFile::read($configPath);
 $oldApp = is_array($existing['app'] ?? null) ? $existing['app'] : [];
 $oldDb = is_array($existing['db'] ?? null) ? $existing['db'] : [];
 
-$localServer = PHP_SAPI === 'cli-server';
-$keyRequired = !$localServer;
-$keyOk = !$keyRequired || ($_SESSION['_install_key_ok'] ?? false) === true;
-
 $pdo = null;
 $dbError = null;
 if (is_array($existing['db'] ?? null)) {
@@ -162,9 +145,8 @@ $installed = Installer::isInstalled(ROOT_PATH) || $hasUsers;
 $errors = [];
 $fatal = null;
 $isPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-$step = $isPost ? ins_post('step') : '';
 
-/* ---------- پردازش فرم‌ها ---------- */
+/* ---------- پردازش فرم ---------- */
 
 if ($isPost && !$installed) {
     $token = ins_post('_token');
@@ -174,15 +156,7 @@ if ($isPost && !$installed) {
         exit;
     }
 
-    if (!$requirementsOk) {
-        // تا درست شدن پیش‌نیازها هیچ تغییری روی فایل‌ها داده نمی‌شود.
-    } elseif ($step === 'key') {
-        if (Installer::keyMatches(ROOT_PATH, ins_raw('install_key'))) {
-            $_SESSION['_install_key_ok'] = true;
-            ins_redirect();
-        }
-        $errors['install_key'] = 'کلید نصب درست نیست.';
-    } elseif ($step === 'db' && $keyOk) {
+    if ($requirementsOk) {
         $v = new Validator();
         $host = $v->line('db_host', ins_post('db_host'), 255, true);
         $port = $v->int('db_port', ins_post('db_port') === '' ? '3306' : ins_post('db_port'), 1, 65535) ?? 3306;
@@ -190,6 +164,7 @@ if ($isPost && !$installed) {
         $user = $v->line('db_user', ins_post('db_user'), 64, true);
         $basePath = ins_post('base_path');
         $basePath = $basePath === '/' ? '' : rtrim($basePath, '/');
+        $dbPassword = ins_raw('db_password');
 
         if ($name !== null && !preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
             $v->fail('db_name', 'نام پایگاه داده فقط شامل حروف انگلیسی، عدد، خط تیره و زیرخط باشد.');
@@ -197,50 +172,56 @@ if ($isPost && !$installed) {
         if ($basePath !== '' && (!preg_match('#^/[A-Za-z0-9._/-]*$#', $basePath) || str_contains($basePath, '..'))) {
             $v->fail('base_path', 'آدرس پایه باید با / شروع شود، بدون ..، مثلاً /crm');
         }
+        if (ins_raw('password') !== ins_raw('confirm_password')) {
+            $v->fail('confirm_password', 'تکرار رمز عبور یکسان نیست.');
+        }
+
+        // اگر رمز خالی مانده و همان پایگاه داده قبلی است، رمز ذخیره‌شده حفظ می‌شود.
+        if ($dbPassword === '' && $oldDb !== []
+            && (string) ($oldDb['host'] ?? '') === (string) $host
+            && (string) ($oldDb['name'] ?? '') === (string) $name
+            && (string) ($oldDb['user'] ?? '') === (string) $user
+        ) {
+            $dbPassword = (string) ($oldDb['password'] ?? '');
+        }
+
+        $db = [
+            'host' => (string) $host,
+            'port' => $port,
+            'name' => (string) $name,
+            'user' => (string) $user,
+            'password' => $dbPassword,
+        ];
 
         if ($v->errors() !== []) {
             $errors = $v->errors();
         } else {
-            $db = [
-                'host' => (string) $host,
-                'port' => $port,
-                'name' => (string) $name,
-                'user' => (string) $user,
-                'password' => ins_raw('db_password'),
-            ];
             try {
-                $test = Installer::connect($db, ins_post('create_database') === '1');
-                $test->query('SELECT 1');
+                Installer::connect($db, ins_post('create_database') === '1');
+            } catch (Throwable $e) {
+                $dbError = $e->getMessage();
+            }
 
+            if ($dbError === null) {
                 $config = $existing ?? Installer::defaultConfig($db, $basePath);
                 $config['db'] = $db;
                 if (is_array($config['app'] ?? null)) {
                     $config['app']['base_path'] = $basePath;
                 }
-                ConfigFile::write($configPath, $config);
-                ins_redirect();
-            } catch (Throwable $e) {
-                $dbError = $e->getMessage();
-            }
-        }
-    } elseif ($step === 'admin' && $keyOk && $existing !== null) {
-        $password = ins_raw('password');
-        if ($password !== ins_raw('confirm_password')) {
-            $errors['confirm_password'] = 'تکرار رمز عبور یکسان نیست.';
-        }
-        if ($errors === []) {
-            try {
-                Installer::install(ROOT_PATH, $existing, [
-                    'username' => ins_post('username'),
-                    'display_name' => ins_post('display_name'),
-                    'password' => $password,
-                ]);
-                $_SESSION['_install_done'] = true;
-                ins_redirect();
-            } catch (ValidationException $e) {
-                $errors = $e->errors;
-            } catch (Throwable $e) {
-                $fatal = $e->getMessage();
+
+                try {
+                    Installer::install(ROOT_PATH, $config, [
+                        'username' => ins_post('username'),
+                        'display_name' => ins_post('display_name'),
+                        'password' => ins_raw('password'),
+                    ]);
+                    $_SESSION['_install_done'] = true;
+                    ins_redirect();
+                } catch (ValidationException $e) {
+                    $errors = $e->errors;
+                } catch (Throwable $e) {
+                    $fatal = $e->getMessage();
+                }
             }
         }
     }
@@ -260,33 +241,6 @@ if ($installed) {
     exit;
 }
 
-if (!$requirementsOk) {
-    ins_page('پیش‌نیازها', ins_steps(1) . ins_partial('requirements', ['requirements' => $requirements]));
-    exit;
-}
-
-if (!$keyOk) {
-    ins_page('کلید نصب', ins_steps(1) . ins_partial('key', [
-        'errors' => $errors,
-        'keyExists' => Installer::keyExists(ROOT_PATH),
-        'exampleKey' => bin2hex(random_bytes(16)),
-        'local' => $localServer,
-    ]));
-    exit;
-}
-
-if ($existing !== null && $pdo !== null) {
-    ins_page('ساخت حساب مدیر', ins_steps(3) . ins_partial('admin', [
-        'errors' => $errors,
-        'fatal' => $fatal,
-        'values' => [
-            'username' => ins_post('username'),
-            'display_name' => ins_post('display_name'),
-        ],
-    ]));
-    exit;
-}
-
 $values = [
     'db_host' => (string) ($oldDb['host'] ?? 'localhost'),
     'db_port' => (string) ($oldDb['port'] ?? '3306'),
@@ -296,20 +250,23 @@ $values = [
         ? Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] ?? '/install.php'))
         : (string) ($oldApp['base_path'] ?? ''),
     'create_database' => '0',
+    'username' => '',
+    'display_name' => '',
 ];
-foreach (['db_host', 'db_port', 'db_name', 'db_user', 'base_path'] as $field) {
+foreach (array_keys($values) as $field) {
     if (isset($_POST[$field]) && is_string($_POST[$field])) {
         $values[$field] = trim($_POST[$field]);
     }
 }
-if (ins_post('create_database') === '1') {
-    $values['create_database'] = '1';
-}
 
-ins_page('پایگاه داده', ins_steps(2) . ins_partial('database', [
+$content = $requirementsOk ? '' : ins_partial('requirements', ['requirements' => $requirements]);
+$content .= ins_partial('form', [
     'errors' => $errors,
-    'values' => $values,
-    'dbError' => $dbError,
     'fatal' => $fatal,
-    'repair' => $existing !== null,
-]));
+    'dbError' => $dbError,
+    'values' => $values,
+    'canSubmit' => $requirementsOk,
+    'resume' => $existing !== null && $pdo !== null,
+]);
+
+ins_page('نصب CRM رویال‌کد', $content);

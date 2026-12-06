@@ -1,5 +1,4 @@
 config/config.php
-config/install.key
 config/installed.lock
 storage/
 vendor/

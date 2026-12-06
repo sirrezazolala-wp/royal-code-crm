@@ -15,18 +15,16 @@ use RoyalCrm\Support\ConfigFile;
 /**
  * نصب برنامه: ساخت config/config.php، ساخت جداول و ساخت اولین حساب مدیر.
  *
- * دو نقطه ورود دارد:
+ * دو نقطه ورود دارد و هر دو یک کار می‌کنند، مثل نصب وردپرس:
  * - public/install.php برای هاست اشتراکی و لوکال‌هاست، بدون ترمینال
  * - bin/install.php برای SSH یا ترمینال لوکال
  *
  * پس از نصب، فایل config/installed.lock ساخته می‌شود تا نصب دوباره از این
- * نقاط ورود ممکن نباشد. فایل کلید config/install.key فقط اجازه نصب را
- * به کسی می‌دهد که به فایل‌های هاست دسترسی دارد.
+ * نقاط ورود ممکن نباشد.
  */
 final class Installer
 {
     public const MIN_PHP = '8.2.0';
-    public const MIN_KEY_CHARS = 16;
 
     public static function configPath(string $root): string
     {
@@ -36,11 +34,6 @@ final class Installer
     public static function lockPath(string $root): string
     {
         return rtrim($root, '/') . '/config/installed.lock';
-    }
-
-    public static function keyPath(string $root): string
-    {
-        return rtrim($root, '/') . '/config/install.key';
     }
 
     public static function isInstalled(string $root): bool
@@ -144,25 +137,6 @@ final class Installer
             }
         }
         return true;
-    }
-
-    public static function keyExists(string $root): bool
-    {
-        $path = self::keyPath($root);
-        if (!is_file($path)) {
-            return false;
-        }
-        return strlen(trim((string) file_get_contents($path))) >= self::MIN_KEY_CHARS;
-    }
-
-    /** کلید واردشده با فایل config/install.key مقایسه می‌شود. */
-    public static function keyMatches(string $root, string $given): bool
-    {
-        if (!self::keyExists($root)) {
-            return false;
-        }
-        $key = trim((string) file_get_contents(self::keyPath($root)));
-        return hash_equals($key, trim($given));
     }
 
     /**
