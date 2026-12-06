@@ -22,13 +22,37 @@ final class Database
     }
 
     /**
-     * اتصال جدید با تنظیمات داده‌شده (برای مهاجرت و تست).
+     * اتصال جدید با تنظیمات داده‌شده (برای مهاجرت، نصب و تست).
      *
      * @param array<string, mixed> $db
      */
     public static function connect(array $db): PDO
     {
-        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'], (int) $db['port'], $db['name']);
+        return self::open($db, true);
+    }
+
+    /**
+     * اتصال بدون انتخاب پایگاه داده. نصب‌کننده با آن پایگاه داده را می‌سازد.
+     *
+     * @param array<string, mixed> $db
+     */
+    public static function connectServer(array $db): PDO
+    {
+        return self::open($db, false);
+    }
+
+    /** @param array<string, mixed> $db */
+    private static function open(array $db, bool $withDatabase): PDO
+    {
+        $dsn = $withDatabase
+            ? sprintf(
+                'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                (string) $db['host'],
+                (int) $db['port'],
+                (string) $db['name']
+            )
+            : sprintf('mysql:host=%s;port=%d;charset=utf8mb4', (string) $db['host'], (int) $db['port']);
+
         return new PDO($dsn, (string) $db['user'], (string) $db['password'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
