@@ -108,7 +108,11 @@
         <?php if ($canDownload): ?>
             <form method="post" action="<?= e(url('/update/fetch')) ?>" class="inline">
                 <?= csrf_field() ?>
-                <button class="btn" type="submit">دانلود و آماده‌سازی نسخه <?= fa($manifest['version']) ?></button>
+                <button class="btn" type="submit">
+                    <?= $newer
+                        ? 'دانلود و آماده‌سازی نسخه ' . fa($manifest['version'])
+                        : 'دانلود دوباره نسخه ' . fa($manifest['version']) ?>
+                </button>
             </form>
         <?php endif; ?>
     </div>
