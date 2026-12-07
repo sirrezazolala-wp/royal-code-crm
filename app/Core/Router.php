@@ -100,7 +100,9 @@ final class Router
     private function pathOf(string $uri): string
     {
         $path = (string) parse_url($uri, PHP_URL_PATH);
-        $base = rtrim((string) config('app.base_path', ''), '/');
+        $base = defined('APP_BASE_PATH')
+            ? rtrim((string) APP_BASE_PATH, '/')
+            : rtrim((string) config('app.base_path', ''), '/');
         if ($base !== '' && str_starts_with($path, $base)) {
             $path = substr($path, strlen($base));
         }

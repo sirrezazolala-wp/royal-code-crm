@@ -32,8 +32,10 @@ function e(mixed $value): string
 
 function url(string $path = '/'): string
 {
-    $base = rtrim((string) config('app.base_path', ''), '/');
-    return $base . '/' . ltrim($path, '/');
+    $base = defined('APP_BASE_PATH')
+        ? (string) APP_BASE_PATH
+        : (string) config('app.base_path', '');
+    return rtrim($base, '/') . '/' . ltrim($path, '/');
 }
 
 /**

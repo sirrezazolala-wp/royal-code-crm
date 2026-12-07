@@ -27,6 +27,14 @@ if (!is_file(ROOT_PATH . '/config/config.php')
 
 require __DIR__ . '/helpers.php';
 
+// آدرس پایه از همان آدرسی که صفحه با آن باز شده حساب می‌شود، نه از فایل
+// تنظیمات؛ پس نیازی به عوض کردن app.base_path در config نیست.
+// اگر برنامه روی /crm/public باشد، آدرس پایه /crm/public می‌شود و لینک‌ها و
+// فایل‌های CSS درست می‌مانند. برای ابزار خط فرمان، همان مقدار config می‌ماند.
+if (PHP_SAPI !== 'cli') {
+    define('APP_BASE_PATH', Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php')));
+}
+
 ini_set('display_errors', config('app.debug', false) ? '1' : '0');
 
 set_exception_handler(static function (Throwable $e): void {
