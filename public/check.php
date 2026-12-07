@@ -69,6 +69,17 @@ $version = is_file($versionFile) ? trim((string) file_get_contents($versionFile)
 $row('نسخه فایل‌ها', $version !== '', $version === '' ? 'فایل VERSION نیست' : $version);
 
 $row('نسخه PHP', version_compare(PHP_VERSION, '8.2.0', '>='), PHP_VERSION);
+
+$autoBase = \RoyalCrm\Core\Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+$urlScheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$urlHost = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+$row('آدرس نصب', true, $urlScheme . '://' . $urlHost . $autoBase . '/install.php');
+$row('آدرس برنامه بعد از نصب', true, $urlScheme . '://' . $urlHost . $autoBase . '/');
+$row(
+    'قفل نصب',
+    is_file(ROOT_PATH . '/config/installed.lock'),
+    is_file(ROOT_PATH . '/config/installed.lock') ? 'نصب کامل شده' : 'هنوز نصب نشده'
+);
 $row('افزونه pdo_mysql', extension_loaded('pdo_mysql'), extension_loaded('pdo_mysql') ? 'فعال' : 'خاموش');
 $row('افزونه mbstring', extension_loaded('mbstring'), extension_loaded('mbstring') ? 'فعال' : 'خاموش');
 $row('افزونه session', extension_loaded('session'), extension_loaded('session') ? 'فعال' : 'خاموش');

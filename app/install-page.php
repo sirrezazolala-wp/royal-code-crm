@@ -236,7 +236,7 @@ $values = [
     'db_port' => (string) ($oldDb['port'] ?? '3306'),
     'db_name' => (string) ($oldDb['name'] ?? ''),
     'db_user' => (string) ($oldDb['user'] ?? ''),
-    'base_path' => $existing === null
+    'base_path' => ($existing === null || !$hasUsers)
         ? $autoBasePath
         : (string) ($oldApp['base_path'] ?? ''),
     'create_database' => '0',
