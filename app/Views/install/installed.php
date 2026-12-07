@@ -10,6 +10,12 @@
     <strong>فایل <code>public/install.php</code> را از هاست پاک کنید.</strong>
     تا وقتی این فایل هست، آدرسش برای همه باز است؛ هرچند نصب دوباره از آن ممکن نیست.
 </div>
+<?php if (PHP_SAPI === 'cli-server' && !str_ends_with((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/index.php')): ?>
+    <div class="alert alert-warning">
+        روی سرور داخلی PHP، برنامه را با <code>php -S localhost:8000 server.php</code> اجرا کنید؛ وگرنه
+        آدرس‌هایی مثل <code>/login</code> خطای ۴۰۴ می‌دهند.
+    </div>
+<?php endif; ?>
 <div class="card">
     <h2>گام‌های بعدی</h2>
     <ol>

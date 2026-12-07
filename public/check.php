@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * بررسی محیط نصب: https://<دامنه>/check.php
+ *
+ * فقط تا نصب نشدن برنامه کار می‌کند؛ پس از نصب، ۴۰۴ می‌دهد.
+ * هیچ رمز یا اطلاعات محرمانه‌ای نشان نمی‌دهد.
+ */
+
+define('ROOT_PATH', dirname(__DIR__));
+
+if (is_file(ROOT_PATH . '/config/installed.lock')) {
+    http_response_code(404);
+    exit('برنامه نصب شده است.');
+}
+
+require_once ROOT_PATH . '/app/autoload.php';
+
+header('Content-Type: text/html; charset=utf-8');
+header('X-Robots-Tag: noindex, nofollow');
+header('Cache-Control: no-store');
+
+function chk(mixed $value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** @var list<array{label: string, ok: bool, detail: string}> $rows */
+$rows = [];
+$row = static function (string $label, bool $ok, string $detail = '') use (&$rows): void {
+    $rows[] = ['label' => $label, 'ok' => $ok, 'detail' => $detail];
+};
+
+$row('نسخه PHP', version_compare(PHP_VERSION, '8.2.0', '>='), PHP_VERSION);
+$row('افزونه pdo_mysql', extension_loaded('pdo_mysql'), extension_loaded('pdo_mysql') ? 'فعال' : 'خاموش');
+$row('افزونه mbstring', extension_loaded('mbstring'), extension_loaded('mbstring') ? 'فعال' : 'خاموش');
+$row('افزونه session', extension_loaded('session'), extension_loaded('session') ? 'فعال' : 'خاموش');
+$row('افزونه zip', class_exists(ZipArchive::class), class_exists(ZipArchive::class) ? 'فعال' : 'خاموش (به‌روزرسانی از پنل لازم دارد)');
+$row('تابع curl', function_exists('curl_init'), function_exists('curl_init') ? 'فعال' : 'خاموش (دانلود به‌روزرسانی)');
+$row('پوشه config', is_dir(ROOT_PATH . '/config'), ROOT_PATH . '/config');
+$row(
+    'دسترسی نوشتن config',
+    is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config'),
+    is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config') ? 'آماده' : 'باید ۷۵۵ باشد'
+);
+$row(
+    'فونت IRANSansX',
+    is_file(ROOT_PATH . '/public/assets/fonts/IRANSansXFaNum-Regular.woff2'),
+    'public/assets/fonts'
+);
+$row('سرور داخلی PHP', PHP_SAPI === 'cli-server', PHP_SAPI);
+
+$configPath = ROOT_PATH . '/config/config.php';
+if (!is_file($configPath)) {
+    $row('فایل config/config.php', false, 'ساخته نشده؛ هنوز نصب نشده است');
+} else {
+    try {
+        $config = include $configPath;
+        $row('خواندن config/config.php', is_array($config), is_array($config) ? 'درست' : 'آرایه نیست');
+    } catch (Throwable $e) {
+        $config = null;
+        $row('خواندن config/config.php', false, 'این فایل خطای PHP دارد: ' . $e->getMessage());
+    }
+
+    $db = is_array($config) && is_array($config['db'] ?? null) ? $config['db'] : null;
+    if ($db !== null) {
+        try {
+            $dsn = sprintf(
+                'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                (string) $db['host'],
+                (int) $db['port'],
+                (string) $db['name']
+            );
+            $pdo = new PDO($dsn, (string) $db['user'], (string) $db['password'], [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ]);
+            $row('اتصال به پایگاه داده', true, 'برقرار شد');
+
+            try {
+                $users = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+                $row('جدول users', true, 'تعداد کاربر: ' . $users);
+            } catch (Throwable $e) {
+                $row('جدول users', false, 'ساخته نشده؛ صفحه نصب باید آن را بسازد');
+            }
+        } catch (Throwable $e) {
+            $row(
+                'اتصال به پایگاه داده',
+                false,
+                'برقرار نشد (کد ' . $e->getCode() . '). نام کامل پایگاه داده، کاربر و رمز را بررسی کنید.'
+            );
+        }
+    }
+}
+
+?><!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>بررسی محیط — CRM رویال‌کد</title>
+    <style>
+        body {
+            font-family: Tahoma, "Segoe UI", system-ui, sans-serif;
+            margin: 0;
+            padding: 20px 16px 48px;
+            line-height: 1.8;
+            background: #f5f6f8;
+            color: #1f2328;
+        }
+        main { max-width: 760px; margin: 0 auto; }
+        h1 { font-size: 22px; margin: 0 0 12px; }
+        table { width: 100%; border-collapse: collapse; background: #fff; font-size: 14px; }
+        th, td { text-align: start; padding: 9px 10px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+        th { color: #6b7280; font-weight: 600; }
+        .ok { color: #047857; }
+        .no { color: #b91c1c; }
+        tr.bad td { background: #fef2f2; }
+        code { direction: ltr; display: inline-block; background: #eef0f3; padding: 0 4px; border-radius: 4px; }
+        .hint { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 14px; margin-top: 14px; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>بررسی محیط نصب</h1>
+    <p>
+        نسخه PHP: <code><?= chk(PHP_VERSION) ?></code> —
+        مسیر پایه خودکار: <code><?= chk(\RoyalCrm\Core\Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] ?? '/'))) ?></code>
+    </p>
+    <table>
+        <thead>
+        <tr><th>بررسی</th><th>وضعیت</th><th>توضیح</th></tr>
+        </thead>
+        <tbody>
+        <?php foreach ($rows as $item): ?>
+            <tr class="<?= $item['ok'] ? '' : 'bad' ?>">
+                <td><?= chk($item['label']) ?></td>
+                <td class="<?= $item['ok'] ? 'ok' : 'no' ?>"><?= $item['ok'] ? 'برقرار' : 'برقرار نیست' ?></td>
+                <td><?= chk($item['detail']) ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+    <p class="hint">
+        اگر همه «برقرار» بودند و صفحه نصب باز نشد، آدرس <code>/install</code> (بدون <code>.php</code>) را هم امتحان کنید
+        و متن خطا را برای توسعه‌دهنده بفرستید. روی سرور داخلی PHP، برنامه را با
+        <code>php -S localhost:8000 server.php</code> اجرا کنید.
+    </p>
+    <p><a href="install.php">رفتن به صفحه نصب</a></p>
+</main>
+</body>
+</html>
