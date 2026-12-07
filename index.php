@@ -10,8 +10,4 @@ declare(strict_types=1);
  * استفاده نمی‌شود و برنامه از public/index.php اجرا می‌شود.
  */
 
-// فایل‌های عمومی (CSS، JS، فونت) و پوشه‌ی برنامه زیر public هستند، ولی
-// برنامه از همین فایل ریشه اجرا می‌شود؛ asset() با این ثابت مسیر درست می‌سازد.
-define('ROOT_PUBLIC_SHIM', true);
-
 require __DIR__ . '/public/index.php';

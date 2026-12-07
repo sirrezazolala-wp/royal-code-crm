@@ -74,19 +74,17 @@ php bin/install.php
 
 ## آدرس درست
 
-اگر پروژه در `htdocs\crm` است و Document Root همچنان روی `htdocs` مانده، آدرس‌های درست این‌ها هستند:
+اگر پروژه در `htdocs\crm` است و Document Root همچنان روی `htdocs` مانده، از این آدرس‌ها استفاده کنید:
 
 ```
-http://localhost/crm/public/install.php     نصب
-http://localhost/crm/public/login           ورود
-http://localhost/crm/public/                داشبورد
+http://localhost/crm/install.php     نصب
+http://localhost/crm/login           ورود
+http://localhost/crm/                داشبورد
 ```
 
-آدرس `/crm` (بدون `public`) صفحه را باز می‌کند ولی فایل‌های CSS، فونت و لینک‌ها زیر پوشه `public` هستند؛ نشانه‌اش صفحه‌ی بی‌استایل است.
+فایل ریشه‌ی `.htaccess` مسیرهای برنامه را به `public/index.php` می‌فرستد و فایل‌های `/assets/...` را از `public/assets` سرو می‌کند. در XAMPP مطمئن شوید `mod_rewrite` و `AllowOverride All` فعال‌اند. نیازی به اضافه کردن `/public` به آدرس یا تغییر `app.base_path` نیست.
 
-**آدرس پایه دیگر در فایل تنظیمات نمی‌آید؛** از همان آدرسی که صفحه را باز می‌کنی حساب می‌شود (`/crm/public` یا `/`). پس مقدار `app.base_path` در `config/config.php` را دست نزن؛ فقط همان آدرس درست را باز کن. در حالت توصیه‌شده (Document Root = پوشه `public`)، همه‌ی آدرس‌ها بدون `public` هستند.
-
-اگر بعد از تغییر `base_path` صفحه‌ها ۴۰۴ شدند، همان خط را به مقدار قبلی برگردان (یا خالی بگذار) و دوباره با آدرس درست بالا باز کن.
+اگر Document Root را مستقیم روی پوشه‌ی `public` گذاشته‌اید، از `http://localhost/install.php` نصب کنید و بعد `http://localhost/` را باز کنید.
 
 ## بررسی محیط
 
@@ -111,5 +109,4 @@ http://localhost:8000/check.php
   در `config` را ندارد. دسترسی پوشه را ۷۵۵ کنید یا از روش خط فرمان استفاده کنید.
 - **«اتصال به پایگاه داده برقرار نشد»:** سرویس MySQL روشن نیست، یا نام پایگاه داده و کاربر
   یکی نیست. در XAMPP معمولاً `root` بدون رمز کار می‌کند.
-- **صفحه‌ها باز می‌شوند ولی ظاهر ندارند:** آدرس پایه اشتباه است؛ در بخش «تنظیمات پیشرفته»
-  همان فرم درستش کنید.
+- **صفحه بدون استایل است:** آدرس CSS باید از `/crm/assets/app.css` (یا `/assets/app.css` اگر Document Root روی `public` است) باز شود. اگر 404 می‌دهد، `mod_rewrite` و `AllowOverride All` را در تنظیمات Apache فعال کنید و مطمئن شوید فایل `public/assets/app.css` وجود دارد.

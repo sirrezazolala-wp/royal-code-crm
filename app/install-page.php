@@ -98,7 +98,7 @@ function ins_page(string $title, string $content): void
     echo ins_partial('layout', [
         'title' => $title,
         'content' => $content,
-        'assets' => (defined('ROOT_PUBLIC_SHIM') ? 'public/' : '') . 'assets/',
+        'assets' => 'assets/',
     ]);
 }
 

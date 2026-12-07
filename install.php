@@ -10,10 +10,6 @@ declare(strict_types=1);
  * https://<دامنه>/install.php است و این فایل استفاده نمی‌شود.
  */
 
-// فایل‌های عمومی (CSS، فونت) زیر public هستند؛ asset() با این ثابت
-// مسیر درست می‌سازد.
-define('ROOT_PUBLIC_SHIM', true);
-
 if (!is_file(__DIR__ . '/public/install.php')) {
     http_response_code(500);
     header('Content-Type: text/html; charset=utf-8');
