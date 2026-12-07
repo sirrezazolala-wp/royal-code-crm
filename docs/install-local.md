@@ -72,6 +72,26 @@ php bin/install.php
   php bin/migrate.php
   ```
 
+## آدرس درست
+
+اگر پروژه در `htdocs\crm` است و Document Root همچنان روی `htdocs` مانده، آدرس‌های درست این‌ها هستند:
+
+```
+http://localhost/crm/public/install.php     نصب
+http://localhost/crm/public/login           ورود
+http://localhost/crm/public/                داشبورد
+```
+
+آدرس `/crm` (بدون `public`) صفحه را باز می‌کند ولی فایل‌های CSS، فونت و لینک‌ها زیر پوشه `public` هستند؛ نشانه‌اش صفحه‌ی بی‌استایل است.
+
+**اگر قبلاً از `/crm` نصب کرده‌اید**، در `config/config.php` مقدار زیر را عوض کنید و با آدرس `.../crm/public/` وارد شوید:
+
+```php
+'base_path' => '/crm/public',
+```
+
+یا `config/config.php` را پاک کنید و از `http://localhost/crm/public/install.php` دوباره نصب کنید. در حالت توصیه‌شده (Document Root = پوشه `public`)، همه‌ی آدرس‌ها بدون `public` هستند و این کار لازم نیست.
+
 ## بررسی محیط
 
 اگر صفحه باز نشد یا خطا داد، این آدرس را باز کنید:

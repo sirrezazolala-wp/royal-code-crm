@@ -8,14 +8,14 @@
     <style>
         @font-face {
             font-family: "IRANSansX";
-            src: url("assets/fonts/IRANSansXFaNum-Regular.woff2") format("woff2");
+            src: url("<?= h($assets) ?>fonts/IRANSansXFaNum-Regular.woff2") format("woff2");
             font-weight: 400;
             font-style: normal;
             font-display: swap;
         }
         @font-face {
             font-family: "IRANSansX";
-            src: url("assets/fonts/IRANSansXFaNum-DemiBold.woff2") format("woff2");
+            src: url("<?= h($assets) ?>fonts/IRANSansXFaNum-DemiBold.woff2") format("woff2");
             font-weight: 600;
             font-style: normal;
             font-display: swap;
