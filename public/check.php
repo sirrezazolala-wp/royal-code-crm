@@ -15,6 +15,19 @@ ini_set('display_errors', '0');
 ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 
+if (version_compare(PHP_VERSION, '8.2.0', '<')) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html lang="fa" dir="rtl"><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>نسخه PHP پشتیبانی نمی‌شود</title><body style="font-family:Tahoma,sans-serif;padding:24px;line-height:2">'
+        . '<h1>نسخه PHP پشتیبانی نمی‌شود</h1>'
+        . '<p>این برنامه به PHP ۸.۲ یا بالاتر نیاز دارد. نسخه فعال این مسیر: <b>' . htmlspecialchars(PHP_VERSION, ENT_QUOTES, 'UTF-8') . '</b>.</p>'
+        . '<p>در cPanel، نسخه PHP دامنه را روی ۸.۲ یا جدیدتر تنظیم کنید و سپس بررسی را دوباره باز کنید. در صورت نبودن این گزینه، با پشتیبانی هاست تماس بگیرید.</p>'
+        . '</body></html>';
+    exit;
+}
+
 if (is_file(ROOT_PATH . '/config/installed.lock')) {
     http_response_code(404);
     exit('برنامه نصب شده است.');
@@ -48,7 +61,7 @@ header('Content-Type: text/html; charset=utf-8');
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
 
-function chk(mixed $value): string
+function chk($value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
