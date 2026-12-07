@@ -26,7 +26,7 @@
     Header always set Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'"
 </IfModule>
 
-<!-- فونت و فایل‌های ایستا: نوع درست و کش طولانی -->
+# فونت و فایل‌های ایستا: نوع درست و کش طولانی
 <IfModule mod_mime.c>
     AddType font/woff2 .woff2
 </IfModule>

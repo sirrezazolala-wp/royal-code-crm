@@ -1,6 +1,6 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.4",
   "released": "2026-12-07",
-  "notes": "حذف بازنویسی assets که در بعضی Apacheها خطای 500 می‌داد",
+  "notes": "رفع خطای 500 در htaccess و بارگذاری فونت‌ها",
   "zip": "https://github.com/sirrezazolala-wp/royal-code-crm/archive/refs/heads/main.zip"
 }

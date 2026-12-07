@@ -20,4 +20,13 @@ final class AssetTest extends TestCase
 
         $this->assertSame($expected, asset('/assets/app.css'));
     }
+
+    public function testApacheConfigUsesApacheStyleComments(): void
+    {
+        foreach ([ROOT_PATH . '/.htaccess', ROOT_PATH . '/public/.htaccess'] as $file) {
+            $contents = file_get_contents($file);
+            $this->assertTrue(is_string($contents), 'فایل htaccess خوانده نشد');
+            $this->assertTrue(!str_contains($contents, '<!--'), 'کامنت HTML در htaccess معتبر نیست');
+        }
+    }
 }
