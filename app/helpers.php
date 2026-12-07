@@ -42,15 +42,16 @@ function url(string $path = '/'): string
  * نشانی یک فایل عمومی (CSS، JS، فونت) با نسخه، تا پس از به‌روزرسانی
  * مرورگر فایل تازه را بگیرد و از کش قدیمی استفاده نکند.
  *
- * در حالت ریشه پروژه، .htaccess مسیر /assets را به public/assets نگاشت می‌کند؛
- * پس URL عمومی در هر دو حالت Document Root یکسان می‌ماند.
+ * وقتی نقطه ورود پروژه در ریشه است، فایل‌ها مستقیماً از مسیر /public سرو می‌شوند؛
+ * نیازی به قانون بازنویسی جداگانه برای assets نیست.
  */
 function asset(string $path): string
 {
     $path = '/' . ltrim($path, '/');
+    $prefix = defined('ROOT_PUBLIC_SHIM') ? '/public' : '';
     $file = ROOT_PATH . '/public' . $path;
     $version = is_file($file) ? (int) filemtime($file) : 0;
-    return url($path) . ($version > 0 ? '?v=' . $version : '');
+    return url($prefix . $path) . ($version > 0 ? '?v=' . $version : '');
 }
 
 function csrf_field(): string

@@ -13,9 +13,6 @@
     RewriteRule ^\.git(?:/|$) - [F,L]
     RewriteRule ^\.github(?:/|$) - [F,L]
 
-    # فایل‌های عمومی از پوشه public سرو می‌شوند
-    RewriteRule ^assets/(.*)$ public/assets/$1 [L]
-
     # بقیه درخواست‌ها به index.php
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d

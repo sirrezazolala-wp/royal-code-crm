@@ -10,6 +10,9 @@ declare(strict_types=1);
  * https://<دامنه>/install.php است و این فایل استفاده نمی‌شود.
  */
 
+// فایل‌های عمومی نصب از مسیر /public/assets سرو می‌شوند.
+define('ROOT_PUBLIC_SHIM', true);
+
 if (!is_file(__DIR__ . '/public/install.php')) {
     http_response_code(500);
     header('Content-Type: text/html; charset=utf-8');

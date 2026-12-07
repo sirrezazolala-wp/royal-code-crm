@@ -10,4 +10,7 @@ declare(strict_types=1);
  * استفاده نمی‌شود و برنامه از public/index.php اجرا می‌شود.
  */
 
+// فایل‌های عمومی با مسیر /public/assets مستقیماً سرو می‌شوند.
+define('ROOT_PUBLIC_SHIM', true);
+
 require __DIR__ . '/public/index.php';

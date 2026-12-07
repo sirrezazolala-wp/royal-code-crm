@@ -82,7 +82,7 @@ http://localhost/crm/login           ورود
 http://localhost/crm/                داشبورد
 ```
 
-فایل ریشه‌ی `.htaccess` مسیرهای برنامه را به `public/index.php` می‌فرستد و فایل‌های `/assets/...` را از `public/assets` سرو می‌کند. در XAMPP مطمئن شوید `mod_rewrite` و `AllowOverride All` فعال‌اند. نیازی به اضافه کردن `/public` به آدرس یا تغییر `app.base_path` نیست.
+فایل ریشه‌ی `.htaccess` مسیرهای برنامه را به `index.php` می‌فرستد. در این حالت CSS و فونت مستقیم از `/crm/public/assets/...` بارگذاری می‌شوند؛ قانون Rewrite جداگانه برای assets لازم نیست. در XAMPP فقط `mod_rewrite` و `AllowOverride All` باید فعال باشند.
 
 اگر Document Root را مستقیم روی پوشه‌ی `public` گذاشته‌اید، از `http://localhost/install.php` نصب کنید و بعد `http://localhost/` را باز کنید.
 
@@ -109,4 +109,4 @@ http://localhost:8000/check.php
   در `config` را ندارد. دسترسی پوشه را ۷۵۵ کنید یا از روش خط فرمان استفاده کنید.
 - **«اتصال به پایگاه داده برقرار نشد»:** سرویس MySQL روشن نیست، یا نام پایگاه داده و کاربر
   یکی نیست. در XAMPP معمولاً `root` بدون رمز کار می‌کند.
-- **صفحه بدون استایل است:** آدرس CSS باید از `/crm/assets/app.css` (یا `/assets/app.css` اگر Document Root روی `public` است) باز شود. اگر 404 می‌دهد، `mod_rewrite` و `AllowOverride All` را در تنظیمات Apache فعال کنید و مطمئن شوید فایل `public/assets/app.css` وجود دارد.
+- **صفحه بدون استایل است:** اگر کل پروژه در `htdocs\crm` است، فایل `/crm/public/assets/app.css` باید باز شود؛ اگر Document Root روی `public` است، مسیر `/assets/app.css` است. فایل `public/assets/app.css` را بررسی کنید.

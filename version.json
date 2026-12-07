@@ -1,6 +1,6 @@
 {
-  "version": "0.3.2",
+  "version": "0.3.3",
   "released": "2026-12-07",
-  "notes": "رفع مسیر CSS و فونت برای نصب در زیرپوشه",
+  "notes": "حذف بازنویسی assets که در بعضی Apacheها خطای 500 می‌داد",
   "zip": "https://github.com/sirrezazolala-wp/royal-code-crm/archive/refs/heads/main.zip"
 }
