@@ -1,6 +1,6 @@
 {
-  "version": "0.3.0",
-  "released": "2026-12-06",
-  "notes": "فونت اختصاصی IRANSansX، رابط واکنش‌گرا و کش فایل‌های ایستا",
+  "version": "0.3.1",
+  "released": "2026-12-07",
+  "notes": "رفع خطای Class \"Installer\" not found در bootstrap",
   "zip": "https://github.com/sirrezazolala-wp/royal-code-crm/archive/refs/heads/main.zip"
 }
