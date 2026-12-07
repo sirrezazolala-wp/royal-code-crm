@@ -20,7 +20,7 @@ use ZipArchive;
  * دوباره نصب نمیشود.
  *
  * قواعد ثابت:
- * - پوشه config (تنظیمات و کلیدها) و پوشه storage هرگز جایگزین نمیشوند.
+ * - config/config.php و config/update.php و پوشه storage هرگز جایگزین نمی‌شوند؛ فقط کاتالوگ نسخه‌دار پکیج مجاز است.
  * - از فایلهای فعلی پیش از جایگزینی پشتیبان گرفته میشود.
  * - پس از نصب کامل، installer دوباره ساخته نمیشود.
  * - مسیرهای ناامن بسته (..، مسیر مطلق) کنار گذاشته میشوند.
@@ -28,6 +28,8 @@ use ZipArchive;
 final class Updater
 {
     public const MAX_BYTES = 20971520;
+    private const MAX_UNPACKED_BYTES = 104857600;
+    private const MAX_ARCHIVE_ENTRIES = 5000;
 
     public const DEFAULT_REPO = 'https://github.com/sirrezazolala-wp/royal-code-crm';
 
@@ -101,6 +103,9 @@ final class Updater
         }
 
         $maxBytes = (int) ($settings['max_bytes'] ?? self::MAX_BYTES);
+        if ($maxBytes <= 0 || $maxBytes > self::MAX_BYTES) {
+            $maxBytes = self::MAX_BYTES;
+        }
         return [
             'manifest_url' => $url,
             'repo_url' => $repo,
@@ -194,7 +199,9 @@ final class Updater
     /** @param array{version: string, zip: string, notes: string, released: string} $manifest */
     public static function saveManifest(string $root, array $manifest): void
     {
-        self::ensureDir(self::updateDir($root));
+        if (!self::ensureDir(self::updateDir($root))) {
+            throw new RuntimeException('ساخت پوشه به‌روزرسانی ممکن نشد.');
+        }
         $data = $manifest + ['checked_at' => gmdate('Y-m-d H:i:s')];
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         if ($json === false || @file_put_contents(self::manifestPath($root), $json) === false) {
@@ -259,13 +266,25 @@ final class Updater
         if (!is_file($zipPath)) {
             throw new RuntimeException('فایل بسته پیدا نشد.');
         }
+        $zipSize = @filesize($zipPath);
+        if (!is_int($zipSize) || $zipSize <= 0 || $zipSize > self::MAX_BYTES) {
+            throw new RuntimeException('حجم فایل بسته مجاز نیست.');
+        }
         $stage = self::stageDir($root);
         self::removeDir($stage);
+        if (file_exists($stage) || is_link($stage)) {
+            throw new RuntimeException('پاک‌سازی پوشه موقت به‌روزرسانی ممکن نشد.');
+        }
         if (!self::ensureDir($stage)) {
             throw new RuntimeException('پوشه storage/updates ساخته نشد. دسترسی نوشتن را بررسی کنید.');
         }
 
-        $entries = self::entries($zipPath);
+        try {
+            $entries = self::entries($zipPath);
+        } catch (Throwable $e) {
+            self::removeDir($stage);
+            throw $e;
+        }
         $prefix = self::packagePrefix(array_keys($entries));
         $written = 0;
 
@@ -311,7 +330,7 @@ final class Updater
             $root,
             self::stageDir($root),
             $backup,
-            is_file(rtrim($root, '/') . '/config/installed.lock'),
+            is_file(rtrim($root, '/') . '/config/config.php') || is_file(rtrim($root, '/') . '/config/installed.lock'),
             true
         );
         self::removeDir(self::stageDir($root));
@@ -353,7 +372,7 @@ final class Updater
         if (preg_match('#(^|/)\.\.(/|$)#', $relative) === 1) {
             return false;
         }
-        if (in_array($relative, self::FILES, true)) {
+        if ($relative === 'config/packages.php' || in_array($relative, self::FILES, true)) {
             return true;
         }
         return in_array(explode('/', $relative, 2)[0], self::DIRS, true);
@@ -383,30 +402,50 @@ final class Updater
     }
 
     /**
-     * خواندن محتوای فایل‌های بسته. افزونه zip ترجیح دارد و در نبود آن Phar.
+     * خواندن محتوای فایل‌های بسته با محدودیت حجم بازشده و تعداد ورودی‌ها.
      *
      * @return array<string, string>
      */
     private static function entries(string $zipPath): array
     {
         $entries = [];
+        $totalBytes = 0;
+        $fileCount = 0;
 
         if (class_exists(ZipArchive::class)) {
             $zip = new ZipArchive();
             if ($zip->open($zipPath) !== true) {
                 throw new RuntimeException('فایل ZIP خوانده نشد.');
             }
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                $name = (string) $zip->getNameIndex($i);
-                if ($name === '' || str_ends_with($name, '/')) {
-                    continue;
-                }
-                $content = $zip->getFromIndex($i);
-                if (is_string($content)) {
+            if ($zip->numFiles > self::MAX_ARCHIVE_ENTRIES) {
+                $zip->close();
+                throw new RuntimeException('تعداد ورودی‌های بسته از حد مجاز بیشتر است.');
+            }
+            try {
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $name = (string) $zip->getNameIndex($i);
+                    if ($name === '' || str_ends_with($name, '/')) {
+                        continue;
+                    }
+                    $stat = $zip->statIndex($i);
+                    if (!is_array($stat)) {
+                        throw new RuntimeException('ساختار فایل ZIP معتبر نیست.');
+                    }
+                    $size = (int) ($stat['size'] ?? 0);
+                    $fileCount++;
+                    $totalBytes += $size;
+                    if ($fileCount > self::MAX_ARCHIVE_ENTRIES || $totalBytes > self::MAX_UNPACKED_BYTES) {
+                        throw new RuntimeException('محتوای بازشده بسته از حد مجاز بیشتر است.');
+                    }
+                    $content = $zip->getFromIndex($i);
+                    if (!is_string($content) || strlen($content) !== $size) {
+                        throw new RuntimeException('خواندن یکی از فایل‌های بسته ممکن نشد.');
+                    }
                     $entries[$name] = $content;
                 }
+            } finally {
+                $zip->close();
             }
-            $zip->close();
             return $entries;
         }
 
@@ -417,15 +456,24 @@ final class Updater
                 if (!$file->isFile()) {
                     continue;
                 }
+                $fileCount++;
+                $totalBytes += $file->getSize();
+                if ($fileCount > self::MAX_ARCHIVE_ENTRIES || $totalBytes > self::MAX_UNPACKED_BYTES) {
+                    throw new RuntimeException('محتوای بازشده بسته از حد مجاز بیشتر است.');
+                }
                 $path = (string) $file->getPathname();
                 $name = str_starts_with($path, $base) ? substr($path, strlen($base)) : '';
                 $content = @file_get_contents($path);
-                if ($name !== '' && is_string($content)) {
-                    $entries[$name] = $content;
+                if ($name === '' || !is_string($content) || strlen($content) !== $file->getSize()) {
+                    throw new RuntimeException('خواندن یکی از فایل‌های بسته ممکن نشد.');
                 }
+                $entries[$name] = $content;
             }
         } catch (Throwable $e) {
-            throw new RuntimeException('فایل ZIP خوانده نشد. افزونه zip روی هاست فعال نیست.');
+            if ($e instanceof RuntimeException) {
+                throw $e;
+            }
+            throw new RuntimeException('فایل ZIP خوانده نشد. افزونه zip روی هاست فعال نیست.', 0, $e);
         }
         return $entries;
     }
@@ -451,11 +499,45 @@ final class Updater
 
     private static function newBackupDir(string $root): string
     {
-        $dir = rtrim($root, '/') . '/storage/backups/files-' . gmdate('Ymd-His');
-        if (!self::ensureDir($dir)) {
+        $parent = rtrim($root, '/') . '/storage/backups';
+        if (!self::ensureDir($parent)) {
             throw new RuntimeException('ساخت پوشه پشتیبان ممکن نشد.');
         }
-        return $dir;
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $dir = $parent . '/files-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(8));
+            if (@mkdir($dir, 0755)) {
+                return $dir;
+            }
+        }
+        throw new RuntimeException('ساخت پوشه پشتیبان یکتا ممکن نشد.');
+    }
+
+    /** بررسی مقصد فایل و رد کردن symlinkها در مسیر پروژه. */
+    private static function safeTarget(string $root, string $relative): string
+    {
+        $rootReal = realpath($root);
+        if ($rootReal === false) {
+            throw new RuntimeException('مسیر ریشه پروژه پیدا نشد.');
+        }
+        $parts = explode('/', $relative);
+        $target = rtrim($rootReal, '/') . '/' . $relative;
+        $cursor = rtrim($rootReal, '/');
+        foreach ($parts as $index => $part) {
+            $cursor .= '/' . $part;
+            if (is_link($cursor)) {
+                throw new RuntimeException('مسیر مقصد شامل پیوند نمادین است: ' . $relative);
+            }
+            if ($index < count($parts) - 1 && file_exists($cursor) && !is_dir($cursor)) {
+                throw new RuntimeException('مسیر مقصد با فایل موجود تداخل دارد: ' . $relative);
+            }
+            if ($index === count($parts) - 1 && is_dir($cursor)) {
+                throw new RuntimeException('مقصد فایل، پوشه است: ' . $relative);
+            }
+            if ($index === count($parts) - 1 && file_exists($cursor) && !is_file($cursor)) {
+                throw new RuntimeException('مقصد موجود فایل عادی نیست: ' . $relative);
+            }
+        }
+        return $target;
     }
 
     /** کپی فایل‌های منبع روی پروژه، با پشتیبان از فایل‌های فعلی. */
@@ -475,45 +557,74 @@ final class Updater
             new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS)
         );
         $copied = 0;
+        $changed = [];
 
-        /** @var \SplFileInfo $file */
-        foreach ($iterator as $file) {
-            if (!$file->isFile()) {
-                continue;
-            }
-            $path = str_replace('\\', '/', $file->getPathname());
-            $relative = substr($path, strlen($source) + 1);
-            if (!self::shouldReplace($relative)) {
-                continue;
-            }
-            if ($skipInstaller && in_array($relative, self::INSTALLER_FILES, true)) {
-                continue;
+        try {
+            /** @var \SplFileInfo $file */
+            foreach ($iterator as $file) {
+                if ($file->isLink()) {
+                    throw new RuntimeException('منبع جایگزینی شامل پیوند نمادین است.');
+                }
+                if (!$file->isFile()) {
+                    continue;
+                }
+                $path = str_replace('\\', '/', $file->getPathname());
+                $relative = substr($path, strlen($source) + 1);
+                if (!self::shouldReplace($relative)) {
+                    continue;
+                }
+                if ($skipInstaller && in_array($relative, self::INSTALLER_FILES, true)) {
+                    continue;
+                }
+
+                $target = self::safeTarget($root, $relative);
+                if (!self::ensureDir(dirname($target))) {
+                    throw new RuntimeException('ساخت پوشه مقصد ممکن نشد: ' . $relative);
+                }
+                $existed = is_file($target);
+                if ($existed) {
+                    $saved = rtrim($backup, '/') . '/' . $relative;
+                    if (!self::ensureDir(dirname($saved)) || !@copy($target, $saved)) {
+                        throw new RuntimeException('پشتیبان‌گیری از فایل موجود ممکن نشد: ' . $relative);
+                    }
+                }
+                $changed[] = ['relative' => $relative, 'existed' => $existed];
+                if (!@copy($path, $target)) {
+                    throw new RuntimeException('نوشتن فایل مقصد ممکن نشد: ' . $relative);
+                }
+                $copied++;
             }
 
-            $target = rtrim($root, '/') . '/' . $relative;
-            if (!self::ensureDir(dirname($target))) {
-                throw new RuntimeException('ساخت پوشه ' . $relative . ' ممکن نشد.');
+            if ($required && $copied === 0) {
+                throw new RuntimeException('فایلی برای جایگزینی پیدا نشد.');
             }
-            if (is_file($target)) {
-                $saved = rtrim($backup, '/') . '/' . $relative;
-                if (self::ensureDir(dirname($saved))) {
-                    @copy($target, $saved);
+        } catch (Throwable $e) {
+            foreach (array_reverse($changed) as $change) {
+                try {
+                    $target = self::safeTarget($root, $change['relative']);
+                    if ($change['existed']) {
+                        $saved = rtrim($backup, '/') . '/' . $change['relative'];
+                        if (!is_file($saved) || !@copy($saved, $target)) {
+                            error_log('Royal CRM updater could not roll back ' . $change['relative']);
+                        }
+                    } else {
+                        @unlink($target);
+                    }
+                } catch (Throwable $rollbackError) {
+                    error_log('Royal CRM updater rollback failed: ' . $rollbackError->getMessage());
                 }
             }
-            if (!@copy($path, $target)) {
-                throw new RuntimeException('نوشتن فایل ' . $relative . ' ممکن نشد.');
-            }
-            $copied++;
-        }
-
-        if ($required && $copied === 0) {
-            throw new RuntimeException('فایلی برای جایگزینی پیدا نشد.');
+            throw new RuntimeException('جایگزینی فایل‌ها انجام نشد؛ تغییرهای اعمال‌شده بازگردانی شدند.', 0, $e);
         }
         return $copied;
     }
 
     private static function removeDir(string $dir): void
     {
+        if (is_link($dir)) {
+            @unlink($dir);
+            return;
+        }
         if (!is_dir($dir)) {
             return;
         }
@@ -522,7 +633,13 @@ final class Updater
             RecursiveIteratorIterator::CHILD_FIRST
         );
         foreach ($iterator as $item) {
-            $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            if ($item->isLink()) {
+                @unlink($item->getPathname());
+            } elseif ($item->isDir()) {
+                @rmdir($item->getPathname());
+            } else {
+                @unlink($item->getPathname());
+            }
         }
         @rmdir($dir);
     }
@@ -542,40 +659,71 @@ final class Updater
             if ($auth !== '') {
                 $headers[] = $auth;
             }
+            $body = '';
+            $tooLarge = false;
             curl_setopt_array($handle, [
-                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_RETURNTRANSFER => false,
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_MAXREDIRS => 3,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
                 CURLOPT_CONNECTTIMEOUT => 15,
                 CURLOPT_TIMEOUT => 60,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_USERAGENT => 'RoyalCrmUpdater/1.0',
                 CURLOPT_HTTPHEADER => $headers,
-                CURLOPT_MAXFILESIZE => $maxBytes,
+                CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
+                    if (strlen($body) + strlen($chunk) > $maxBytes) {
+                        $tooLarge = true;
+                        return 0;
+                    }
+                    $body .= $chunk;
+                    return strlen($chunk);
+                },
             ]);
-            $body = curl_exec($handle);
+            $ok = curl_exec($handle);
             $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            $effectiveUrl = (string) curl_getinfo($handle, CURLINFO_EFFECTIVE_URL);
             $error = curl_error($handle);
             curl_close($handle);
 
-            if (!is_string($body)) {
+            if ($tooLarge) {
+                throw new RuntimeException('حجم فایل دانلودی بیش از حد مجاز است.');
+            }
+            if ($ok !== true) {
                 throw new RuntimeException('دانلود انجام نشد: ' . $error);
             }
-            if ($status !== 200) {
-                throw new RuntimeException('سرور دانلود با کد ' . $status . ' پاسخ داد.');
-            }
-            if (strlen($body) > $maxBytes) {
-                throw new RuntimeException('حجم فایل دانلودی بیش از حد مجاز است.');
+            if ($status !== 200 || strtolower((string) parse_url($effectiveUrl, PHP_URL_SCHEME)) !== 'https') {
+                throw new RuntimeException('سرور دانلود پاسخ معتبر و امن نداد.');
             }
             return $body;
         }
 
         $header = "User-Agent: RoyalCrmUpdater/1.0\r\n" . $accept . "\r\n" . ($auth === '' ? '' : $auth . "\r\n");
-        $context = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 60, 'header' => $header]]);
-        $body = @file_get_contents($url, false, $context, 0, $maxBytes);
+        $context = stream_context_create(['http' => [
+            'method' => 'GET',
+            'timeout' => 60,
+            'header' => $header,
+            'follow_location' => 0,
+            'ignore_errors' => true,
+        ]]);
+        $body = @file_get_contents($url, false, $context, 0, $maxBytes + 1);
         if (!is_string($body)) {
             throw new RuntimeException('دانلود انجام نشد. curl یا allow_url_fopen لازم است.');
+        }
+        if (strlen($body) > $maxBytes) {
+            throw new RuntimeException('حجم فایل دانلودی بیش از حد مجاز است.');
+        }
+        $status = 0;
+        foreach ($http_response_header ?? [] as $responseHeader) {
+            $parts = preg_split('/\\s+/', trim($responseHeader));
+            if (is_array($parts) && isset($parts[1]) && ctype_digit($parts[1])) {
+                $status = (int) $parts[1];
+            }
+        }
+        if ($status !== 200) {
+            throw new RuntimeException('سرور دانلود پاسخ مستقیم نداد؛ برای دریافت خودکار، افزونه curl لازم است.');
         }
         return $body;
     }

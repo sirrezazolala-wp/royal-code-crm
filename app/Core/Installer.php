@@ -116,13 +116,13 @@ final class Installer
             [
                 'label' => 'پوشه config',
                 'ok' => is_dir($configDir),
-                'hint' => $configDir,
+                'hint' => 'پوشه config باید در دسترس و قابل‌نوشتن باشد.',
             ],
             [
                 'label' => 'دسترسی نوشتن به config',
-                'ok' => is_dir($configDir) && (
-                    is_file($configFile) ? is_writable($configFile) : is_writable($configDir)
-                ),
+                'ok' => is_dir($configDir)
+                    && is_writable($configDir)
+                    && (!is_file($configFile) || is_writable($configFile)),
                 'hint' => 'دسترسی پوشه و فایل را 755 و 644 کنید',
             ],
         ];
@@ -165,14 +165,21 @@ final class Installer
     }
 
     /**
-     * تعداد کاربران؛ اگر جدول کاربران هنوز ساخته نشده باشد صفر است.
+     * تعداد کاربران؛ فقط خطای نبودن جدول users به معنی پایگاه داده خالی است.
      */
     public static function usersCount(PDO $pdo): int
     {
         try {
             return (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-        } catch (Throwable $e) {
-            return 0;
+        } catch (PDOException $e) {
+            $errorInfo = $e->errorInfo ?? [];
+            if ($e->getCode() === '42S02'
+                || ($errorInfo[0] ?? null) === '42S02'
+                || (int) ($errorInfo[1] ?? 0) === 1146
+            ) {
+                return 0;
+            }
+            throw $e;
         }
     }
 
@@ -185,28 +192,39 @@ final class Installer
      */
     public static function install(string $root, array $config, array $admin): int
     {
-        ConfigFile::write(self::configPath($root), $config);
-
         $pdo = Database::connect((array) $config['db']);
         Database::setConnection($pdo);
-        Migrator::run($pdo, rtrim($root, '/') . '/database/migrations');
 
-        if (UserRepository::countAll() > 0) {
-            throw new RuntimeException('این پایگاه داده از قبل کاربر دارد. برای نصب دوباره پایگاه داده تازه بسازید.');
-        }
+        return Database::withAdvisoryLock('royalcrm.initial-admin', 15, static function () use ($root, $config, $admin, $pdo): int {
+            if (self::usersCount($pdo) > 0) {
+                throw new RuntimeException('این پایگاه داده از قبل کاربر دارد. برای نصب، پایگاه داده تازه لازم است.');
+            }
 
-        $admin['role'] = 'admin';
-        $adminId = UserService::create($admin);
-        self::lock($root);
-        return $adminId;
+            ConfigFile::write(self::configPath($root), $config);
+            Migrator::run($pdo, rtrim($root, '/') . '/database/migrations');
+
+            if (self::usersCount($pdo) > 0) {
+                throw new RuntimeException('این پایگاه داده هم‌زمان با نصب تغییر کرده است؛ نصب متوقف شد.');
+            }
+
+            $admin['role'] = 'admin';
+            $adminId = UserService::create($admin);
+            self::lock($root);
+            return $adminId;
+        });
     }
 
     /** ثبت پایان نصب؛ پس از این، نصب‌کننده کاری انجام نمی‌دهد. */
     public static function lock(string $root): void
     {
-        @file_put_contents(
-            self::lockPath($root),
-            'نصب در ' . gmdate('Y-m-d H:i:s') . " UTC انجام شد.\nفایل public/install.php را پاک کنید.\n"
+        $path = self::lockPath($root);
+        $written = @file_put_contents(
+            $path,
+            'نصب در ' . gmdate('Y-m-d H:i:s') . " UTC انجام شد.\nفایل public/install.php را پاک کنید.\n",
+            LOCK_EX
         );
+        if ($written === false || !is_file($path)) {
+            throw new RuntimeException('ساخت قفل نصب ممکن نشد؛ دسترسی نوشتن پوشه config را بررسی کنید.');
+        }
     }
 }

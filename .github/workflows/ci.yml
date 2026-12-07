@@ -7,6 +7,19 @@ on:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: royal_crm_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
 
@@ -20,3 +33,12 @@ jobs:
 
       - name: Unit tests
         run: php tests/run.php
+
+      - name: MySQL integration tests
+        env:
+          CRM_TEST_DB_HOST: 127.0.0.1
+          CRM_TEST_DB_PORT: 3306
+          CRM_TEST_DB_NAME: royal_crm_ci
+          CRM_TEST_DB_USER: root
+          CRM_TEST_DB_PASSWORD: root
+        run: php tests/integration.php

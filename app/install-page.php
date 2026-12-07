@@ -108,6 +108,7 @@ $configPath = Installer::configPath(ROOT_PATH);
 $requirements = Installer::requirements(ROOT_PATH);
 $requirementsOk = Installer::allOk($requirements);
 $existing = ConfigFile::read($configPath);
+$configFileExists = is_file($configPath);
 $oldApp = is_array($existing['app'] ?? null) ? $existing['app'] : [];
 $oldDb = is_array($existing['db'] ?? null) ? $existing['db'] : [];
 
@@ -117,19 +118,33 @@ $autoBasePath = Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] 
 
 $pdo = null;
 $dbError = null;
-if (is_array($existing['db'] ?? null)) {
-    try {
-        $pdo = Database::connect($oldDb);
-    } catch (Throwable $e) {
-        $dbError = $e->getMessage();
+$installBlocked = false;
+$installed = Installer::isInstalled(ROOT_PATH);
+$hasUsers = false;
+if ($configFileExists && !$installed) {
+    if ($existing === null || !is_array($existing['db'] ?? null)) {
+        error_log('Royal CRM installer blocked: existing config is invalid or missing database settings.');
+        $installBlocked = true;
+    } else {
+        try {
+            $pdo = Database::connect($oldDb);
+            $hasUsers = Installer::usersCount($pdo) > 0;
+        } catch (Throwable $e) {
+            error_log((string) $e);
+            $dbError = 'اتصال یا بررسی پایگاه داده ممکن نشد. نصب مجدد برای جلوگیری از تغییر ناخواسته متوقف شد.';
+            $installBlocked = true;
+        }
     }
 }
 
-$hasUsers = $pdo !== null && Installer::usersCount($pdo) > 0;
 if ($hasUsers) {
-    Installer::lock(ROOT_PATH);
+    try {
+        Installer::lock(ROOT_PATH);
+    } catch (Throwable $e) {
+        error_log((string) $e);
+    }
 }
-$installed = Installer::isInstalled(ROOT_PATH) || $hasUsers;
+$installed = $installed || $hasUsers;
 
 $errors = [];
 $fatal = null;
@@ -137,7 +152,7 @@ $isPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
 
 /* ---------- پردازش فرم ---------- */
 
-if ($isPost && !$installed) {
+if ($isPost && !$installed && !$installBlocked) {
     $token = ins_post('_token');
     if ($token === '' || !hash_equals(INSTALL_CSRF, $token)) {
         http_response_code(403);
@@ -188,7 +203,8 @@ if ($isPost && !$installed) {
             try {
                 Installer::connect($db, ins_post('create_database') === '1');
             } catch (Throwable $e) {
-                $dbError = $e->getMessage();
+                error_log((string) $e);
+                $dbError = 'اتصال به پایگاه داده برقرار نشد. میزبان، نام پایگاه داده، کاربر و دسترسی‌ها را بررسی کنید.';
             }
 
             if ($dbError === null) {
@@ -213,7 +229,8 @@ if ($isPost && !$installed) {
                 } catch (ValidationException $e) {
                     $errors = $e->errors;
                 } catch (Throwable $e) {
-                    $fatal = $e->getMessage();
+                    error_log((string) $e);
+                    $fatal = 'نصب کامل نشد. خطا در گزارش سرور ثبت شده است؛ تنظیمات پایگاه داده و دسترسی پوشه config را بررسی کنید.';
                 }
             }
         }
@@ -228,6 +245,16 @@ if ($installed) {
         'done' => false,
         'login' => $base . '/login',
     ]));
+    exit;
+}
+
+if ($installBlocked) {
+    $message = $dbError ?? 'فایل تنظیمات موجود معتبر نیست. برای جلوگیری از بازنویسی تنظیمات یا پایگاه داده، نصب متوقف شد.';
+    ins_page(
+        'نصب متوقف شد',
+        '<div class="alert alert-danger">' . h($message) . '</div>'
+        . '<p>خطای اتصال یا ساختار را در <a href="check.php">بررسی فایل‌ها و محیط نصب</a> بررسی کنید. برای نصب دوباره، ابتدا از پایگاه داده و فایل تنظیمات پشتیبان بگیرید.</p>'
+    );
     exit;
 }
 

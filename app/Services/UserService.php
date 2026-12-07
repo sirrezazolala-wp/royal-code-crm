@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RoyalCrm\Services;
 
 use RoyalCrm\Core\Auth;
+use RoyalCrm\Core\Database;
 use RoyalCrm\Repositories\UserRepository;
 use RoyalCrm\Support\NotFoundException;
 use RoyalCrm\Support\Validator;
@@ -47,18 +48,22 @@ final class UserService
     /** فعال یا غیرفعال کردن کاربر؛ کاربر نمی‌تواند خودش را غیرفعال کند و آخرین مدیر فعال حذف نمی‌شود. */
     public static function toggle(int $id, int $actorId): void
     {
-        $user = UserRepository::findById($id);
-        if ($user === null) {
-            throw new NotFoundException('کاربر یافت نشد.');
-        }
-        $deactivate = (int) $user['is_active'] === 1;
-        if ($deactivate && $id === $actorId) {
-            throw new ValidationException(['form' => 'نمی‌توانید حساب خودتان را غیرفعال کنید.']);
-        }
-        if ($deactivate && $user['role'] === 'admin' && UserRepository::countActiveAdmins() <= 1) {
-            throw new ValidationException(['form' => 'حداقل یک مدیر فعال باید وجود داشته باشد.']);
-        }
-        UserRepository::setActive($id, !$deactivate);
+        Database::withAdvisoryLock('royalcrm.user-toggle', 15, static function () use ($id, $actorId): void {
+            Database::transaction(static function () use ($id, $actorId): void {
+                $user = UserRepository::findById($id);
+                if ($user === null) {
+                    throw new NotFoundException('کاربر یافت نشد.');
+                }
+                $deactivate = (int) $user['is_active'] === 1;
+                if ($deactivate && $id === $actorId) {
+                    throw new ValidationException(['form' => 'نمی‌توانید حساب خودتان را غیرفعال کنید.']);
+                }
+                if ($deactivate && $user['role'] === 'admin' && UserRepository::countActiveAdmins() <= 1) {
+                    throw new ValidationException(['form' => 'حداقل یک مدیر فعال باید وجود داشته باشد.']);
+                }
+                UserRepository::setActive($id, !$deactivate);
+            });
+        });
     }
 
     public static function changePassword(int $userId, string $current, string $new, string $confirm): void

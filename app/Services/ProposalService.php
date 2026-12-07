@@ -66,20 +66,22 @@ final class ProposalService
      */
     public static function create(int $leadId, array $in, int $userId): int
     {
-        $lead = LeadService::requireLead($leadId);
-        self::assertCanCreate($lead);
-        if (ProposalRepository::openForLead($leadId) !== null) {
-            throw new ValidationException(['form' => 'یک پیشنهاد باز برای این پرونده وجود دارد.']);
-        }
-        if (ProposalRepository::acceptedForLead($leadId) !== null) {
-            throw new ValidationException(['form' => 'برای این پرونده پیشنهاد پذیرفته‌شده وجود دارد.']);
-        }
+        return Database::withAdvisoryLock(self::proposalLockName($leadId), 15, static function () use ($leadId, $in, $userId): int {
+            $lead = LeadService::requireLead($leadId);
+            self::assertCanCreate($lead);
+            if (ProposalRepository::openForLead($leadId) !== null) {
+                throw new ValidationException(['form' => 'یک پیشنهاد باز برای این پرونده وجود دارد.']);
+            }
+            if (ProposalRepository::acceptedForLead($leadId) !== null) {
+                throw new ValidationException(['form' => 'برای این پرونده پیشنهاد پذیرفته‌شده وجود دارد.']);
+            }
 
-        $snapshot = self::snapshot($lead, $in);
-        return Database::transaction(static function () use ($leadId, $snapshot, $userId): int {
-            $proposalId = ProposalRepository::insert($leadId, $userId);
-            ProposalRepository::insertVersion($proposalId, 1, $snapshot, $userId);
-            return $proposalId;
+            $snapshot = self::snapshot($lead, $in);
+            return Database::transaction(static function () use ($leadId, $snapshot, $userId): int {
+                $proposalId = ProposalRepository::insert($leadId, $userId);
+                ProposalRepository::insertVersion($proposalId, 1, $snapshot, $userId);
+                return $proposalId;
+            });
         });
     }
 
@@ -91,114 +93,131 @@ final class ProposalService
      */
     public static function saveVersion(int $proposalId, array $in, int $userId): void
     {
-        $proposal = self::requireProposal($proposalId);
-        self::assertOpen($proposal);
-        $lead = LeadService::requireLead((int) $proposal['lead_id']);
-        LeadService::assertEditable($lead);
+        $initial = self::requireProposal($proposalId);
+        Database::withAdvisoryLock(self::proposalLockName((int) $initial['lead_id']), 15, static function () use ($proposalId, $in, $userId): void {
+            $proposal = self::requireProposal($proposalId);
+            self::assertOpen($proposal);
+            $lead = LeadService::requireLead((int) $proposal['lead_id']);
+            LeadService::assertEditable($lead);
 
-        $snapshot = self::snapshot($lead, $in);
-        $latest = ProposalRepository::latestVersion($proposalId);
-        if ($latest === null) {
-            throw new NotFoundException('نسخه‌ای برای این پیشنهاد وجود ندارد.');
-        }
-
-        Database::transaction(static function () use ($proposalId, $latest, $snapshot, $userId): void {
-            if ($latest['issued_at'] === null) {
-                ProposalRepository::updateVersion((int) $latest['id'], $snapshot);
-            } else {
-                ProposalRepository::insertVersion($proposalId, (int) $latest['version_no'] + 1, $snapshot, $userId);
+            $snapshot = self::snapshot($lead, $in);
+            $latest = ProposalRepository::latestVersion($proposalId);
+            if ($latest === null) {
+                throw new NotFoundException('نسخه‌ای برای این پیشنهاد وجود ندارد.');
             }
+
+            Database::transaction(static function () use ($proposalId, $latest, $snapshot, $userId): void {
+                if ($latest['issued_at'] === null) {
+                    ProposalRepository::updateVersion((int) $latest['id'], $snapshot);
+                } else {
+                    ProposalRepository::insertVersion($proposalId, (int) $latest['version_no'] + 1, $snapshot, $userId);
+                }
+            });
         });
     }
 
     /** ارسال (ثبت ارسال توسط کارشناس)؛ اعتبار قیمت ۷ روز تقویمی از همین لحظه است. */
     public static function send(int $proposalId, int $userId): void
     {
-        $proposal = self::requireProposal($proposalId);
-        self::assertOpen($proposal);
-        $lead = LeadService::requireLead((int) $proposal['lead_id']);
-        LeadService::assertEditable($lead);
-        if (!in_array((int) $lead['stage'], self::DRAFTABLE_STAGES, true)) {
-            throw new ValidationException(['form' => 'ارسال پیشنهاد در این مرحله ممکن نیست.']);
-        }
-
-        $latest = ProposalRepository::latestVersion($proposalId);
-        if ($latest === null) {
-            throw new NotFoundException('نسخه‌ای برای این پیشنهاد وجود ندارد.');
-        }
-        if ($latest['issued_at'] !== null) {
-            throw new ValidationException([
-                'form' => 'این نسخه قبلاً ارسال شده است. برای ارسال دوباره، ابتدا یک نسخه جدید ذخیره کنید.',
-            ]);
-        }
-
-        $now = Clock::now();
-        $nowUtc = Clock::toUtc($now);
-        $validUntil = Clock::toUtc($now->modify('+' . self::VALIDITY_DAYS . ' days'));
-        $versionLabel = Persian::digits((string) $latest['version_no']);
-
-        Database::transaction(static function () use ($proposalId, $latest, $lead, $nowUtc, $validUntil, $userId, $versionLabel): void {
-            ProposalRepository::markIssued((int) $latest['id'], $nowUtc, $validUntil);
-            ProposalRepository::setStatus($proposalId, 'sent', null);
-            if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
-                LeadService::transitionStage($lead, Stages::PROPOSAL_SENT, $userId);
+        $initial = self::requireProposal($proposalId);
+        Database::withAdvisoryLock(self::proposalLockName((int) $initial['lead_id']), 15, static function () use ($proposalId, $userId): void {
+            $proposal = self::requireProposal($proposalId);
+            self::assertOpen($proposal);
+            $lead = LeadService::requireLead((int) $proposal['lead_id']);
+            LeadService::assertEditable($lead);
+            if (!in_array((int) $lead['stage'], self::DRAFTABLE_STAGES, true)) {
+                throw new ValidationException(['form' => 'ارسال پیشنهاد در این مرحله ممکن نیست.']);
             }
-            self::note((int) $lead['id'], 'ارسال نسخه ' . $versionLabel . ' پیشنهاد همکاری', $userId);
+
+            $latest = ProposalRepository::latestVersion($proposalId);
+            if ($latest === null) {
+                throw new NotFoundException('نسخه‌ای برای این پیشنهاد وجود ندارد.');
+            }
+            if ($latest['issued_at'] !== null) {
+                throw new ValidationException([
+                    'form' => 'این نسخه قبلاً ارسال شده است. برای ارسال دوباره، ابتدا یک نسخه جدید ذخیره کنید.',
+                ]);
+            }
+
+            $now = Clock::now();
+            $nowUtc = Clock::toUtc($now);
+            $validUntil = Clock::toUtc($now->modify('+' . self::VALIDITY_DAYS . ' days'));
+            $versionLabel = Persian::digits((string) $latest['version_no']);
+
+            Database::transaction(static function () use ($proposalId, $latest, $lead, $nowUtc, $validUntil, $userId, $versionLabel): void {
+                ProposalRepository::markIssued((int) $latest['id'], $nowUtc, $validUntil);
+                ProposalRepository::setStatus($proposalId, 'sent', null);
+                if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
+                    LeadService::transitionStage($lead, Stages::PROPOSAL_SENT, $userId);
+                }
+                self::note((int) $lead['id'], 'ارسال نسخه ' . $versionLabel . ' پیشنهاد همکاری', $userId);
+            });
         });
     }
 
     /** پذیرش مشتری؛ فقط برای نسخه ارسال‌شده و معتبر. */
     public static function accept(int $proposalId, int $userId): void
     {
-        $proposal = self::requireProposal($proposalId);
-        if ($proposal['status'] !== 'sent') {
-            throw new ValidationException(['form' => 'فقط پیشنهاد ارسال‌شده قابل پذیرش است.']);
-        }
-        $lead = LeadService::requireLead((int) $proposal['lead_id']);
-        LeadService::assertEditable($lead);
-        if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
-            throw new ValidationException(['form' => 'وضعیت پرونده برای ثبت پذیرش مناسب نیست.']);
-        }
-
-        $latest = ProposalRepository::latestVersion($proposalId);
-        if ($latest === null || $latest['issued_at'] === null) {
-            throw new ValidationException(['form' => 'نسخه جدید هنوز ارسال نشده است؛ ابتدا آن را ارسال کنید.']);
-        }
-        $now = Clock::now();
-        if (Clock::fromUtc((string) $latest['valid_until']) < $now) {
-            throw new ValidationException([
-                'form' => 'اعتبار این پیشنهاد به پایان رسیده است. برای ادامه، یک نسخه جدید با قیمت روز صادر کنید.',
-            ]);
-        }
-
-        $nowUtc = Clock::toUtc($now);
-        Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId): void {
-            ProposalRepository::setStatus($proposalId, 'accepted', $nowUtc);
-            if ((int) $lead['stage'] === Stages::PROPOSAL_SENT) {
-                LeadService::transitionStage($lead, Stages::READY_FOR_CONTRACT, $userId);
+        $initial = self::requireProposal($proposalId);
+        Database::withAdvisoryLock(self::proposalLockName((int) $initial['lead_id']), 15, static function () use ($proposalId, $userId): void {
+            $proposal = self::requireProposal($proposalId);
+            if ($proposal['status'] !== 'sent') {
+                throw new ValidationException(['form' => 'فقط پیشنهاد ارسال‌شده قابل پذیرش است.']);
             }
-            self::note((int) $lead['id'], 'مشتری پیشنهاد را پذیرفت.', $userId);
+            $lead = LeadService::requireLead((int) $proposal['lead_id']);
+            LeadService::assertEditable($lead);
+            if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
+                throw new ValidationException(['form' => 'وضعیت پرونده برای ثبت پذیرش مناسب نیست.']);
+            }
+
+            $latest = ProposalRepository::latestVersion($proposalId);
+            if ($latest === null || $latest['issued_at'] === null) {
+                throw new ValidationException(['form' => 'نسخه جدید هنوز ارسال نشده است؛ ابتدا آن را ارسال کنید.']);
+            }
+            $now = Clock::now();
+            if (Clock::fromUtc((string) $latest['valid_until']) < $now) {
+                throw new ValidationException([
+                    'form' => 'اعتبار این پیشنهاد به پایان رسیده است. برای ادامه، یک نسخه جدید با قیمت روز صادر کنید.',
+                ]);
+            }
+
+            $nowUtc = Clock::toUtc($now);
+            Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId): void {
+                ProposalRepository::setStatus($proposalId, 'accepted', $nowUtc);
+                if ((int) $lead['stage'] === Stages::PROPOSAL_SENT) {
+                    LeadService::transitionStage($lead, Stages::READY_FOR_CONTRACT, $userId);
+                }
+                self::note((int) $lead['id'], 'مشتری پیشنهاد را پذیرفت.', $userId);
+            });
         });
     }
 
     /** رد مشتری؛ پرونده به «منصرف‌شده» می‌رود. */
     public static function reject(int $proposalId, int $userId): void
     {
-        $proposal = self::requireProposal($proposalId);
-        if ($proposal['status'] !== 'sent') {
-            throw new ValidationException(['form' => 'فقط پیشنهاد ارسال‌شده قابل رد است.']);
-        }
-        $lead = LeadService::requireLead((int) $proposal['lead_id']);
-        LeadService::assertEditable($lead);
-        if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
-            throw new ValidationException(['form' => 'وضعیت پرونده برای ثبت رد پیشنهاد مناسب نیست.']);
-        }
+        $initial = self::requireProposal($proposalId);
+        Database::withAdvisoryLock(self::proposalLockName((int) $initial['lead_id']), 15, static function () use ($proposalId, $userId): void {
+            $proposal = self::requireProposal($proposalId);
+            if ($proposal['status'] !== 'sent') {
+                throw new ValidationException(['form' => 'فقط پیشنهاد ارسال‌شده قابل رد است.']);
+            }
+            $lead = LeadService::requireLead((int) $proposal['lead_id']);
+            LeadService::assertEditable($lead);
+            if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
+                throw new ValidationException(['form' => 'وضعیت پرونده برای ثبت رد پیشنهاد مناسب نیست.']);
+            }
 
-        $nowUtc = Clock::nowUtc();
-        Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId): void {
-            ProposalRepository::setStatus($proposalId, 'rejected', $nowUtc);
-            LeadService::transitionStage($lead, Stages::CANCELLED, $userId, 'مشتری پیشنهاد را نپذیرفت.');
+            $nowUtc = Clock::nowUtc();
+            Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId): void {
+                ProposalRepository::setStatus($proposalId, 'rejected', $nowUtc);
+                LeadService::transitionStage($lead, Stages::CANCELLED, $userId, 'مشتری پیشنهاد را نپذیرفت.');
+            });
         });
+    }
+
+    private static function proposalLockName(int $leadId): string
+    {
+        return 'royalcrm.proposal.' . $leadId;
     }
 
     private static function assertOpen(array $proposal): void

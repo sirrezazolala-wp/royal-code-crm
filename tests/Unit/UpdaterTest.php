@@ -20,6 +20,7 @@ final class UpdaterTest extends TestCase
         $this->assertTrue(Updater::shouldReplace('public/assets/app.css'), 'فایل عمومی');
         $this->assertTrue(Updater::shouldReplace('database/migrations/002_x.sql'), 'مهاجرت تازه');
         $this->assertTrue(Updater::shouldReplace('VERSION'), 'فایل نسخه');
+        $this->assertTrue(Updater::shouldReplace('config/packages.php'), 'کاتالوگ قابل انتشار پکیج‌ها');
         $this->assertTrue(!Updater::shouldReplace('config/config.php'), 'تنظیمات هرگز جایگزین نمی‌شود');
         $this->assertTrue(!Updater::shouldReplace('config/update.php'), 'تنظیمات به‌روزرسانی');
         $this->assertTrue(!Updater::shouldReplace('storage/updates/stage/app/x.php'), 'پوشه storage');
@@ -71,6 +72,24 @@ final class UpdaterTest extends TestCase
         $settings = Updater::settings(ROOT_PATH);
         $this->assertTrue(str_starts_with($settings['manifest_url'], 'https://'), 'نشانی نسخه‌ها باید https باشد');
         $this->assertTrue($settings['max_bytes'] > 0, 'حداکثر حجم بسته باید مثبت باشد');
+
+        $root = sys_get_temp_dir() . '/crm-update-settings-' . bin2hex(random_bytes(4));
+        mkdir($root . '/config', 0777, true);
+        try {
+            file_put_contents($root . '/config/update.php', "<?php return ['max_bytes' => 999999999];\n");
+            $this->assertSame(
+                Updater::MAX_BYTES,
+                Updater::settings($root)['max_bytes'],
+                'حداکثر حجم دانلود نباید از سقف بسته بیشتر شود'
+            );
+
+            file_put_contents($root . '/config/update.php', "<?php return ['max_bytes' => 1024];\n");
+            $this->assertSame(1024, Updater::settings($root)['max_bytes'], 'محدودیت کوچک‌تر باید حفظ شود');
+        } finally {
+            @unlink($root . '/config/update.php');
+            @rmdir($root . '/config');
+            @rmdir($root);
+        }
     }
 
     public function testZipIsStagedAndAppliedWithoutTouchingConfig(): void
@@ -80,6 +99,8 @@ final class UpdaterTest extends TestCase
         }
 
         $root = sys_get_temp_dir() . '/crm-update-' . bin2hex(random_bytes(4));
+        $outside = sys_get_temp_dir() . '/crm-update-outside-' . bin2hex(random_bytes(4));
+        $symlinkCreated = false;
         mkdir($root . '/app', 0777, true);
         mkdir($root . '/config', 0777, true);
         mkdir($root . '/storage', 0777, true);
@@ -97,7 +118,13 @@ final class UpdaterTest extends TestCase
                     continue;
                 }
                 $path = $dir . '/' . $item;
-                is_dir($path) ? $remove($path) : @unlink($path);
+                if (is_link($path)) {
+                    @unlink($path);
+                } elseif (is_dir($path)) {
+                    $remove($path);
+                } else {
+                    @unlink($path);
+                }
             }
             @rmdir($dir);
         };
@@ -108,16 +135,29 @@ final class UpdaterTest extends TestCase
             $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
             $zip->addFromString('pkg/VERSION', "0.2.0\n");
             $zip->addFromString('pkg/app/bootstrap.php', "<?php // نسخه تازه\n");
+            $zip->addFromString('pkg/config/packages.php', "<?php // کاتالوگ تازه\n");
             $zip->addFromString('pkg/config/config.php', "<?php // نباید جایگزین شود\n");
             $zip->addFromString('pkg/install.php', "<?php // نصب‌کننده\n");
             $zip->close();
 
+            mkdir($root . '/storage/updates', 0777, true);
+            mkdir($outside, 0777, true);
+            file_put_contents($outside . '/keep.txt', 'safe');
+            $symlinkCreated = @symlink($outside, $root . '/storage/updates/stage');
+
             $this->assertSame('0.2.0', Updater::stage($root, $zipPath), 'نسخه بسته خوانده نشد');
+            if ($symlinkCreated) {
+                $this->assertSame(
+                    'safe',
+                    (string) file_get_contents($outside . '/keep.txt'),
+                    'پاک‌سازی مسیر stage نباید محتویات symlink بیرونی را حذف کند'
+                );
+            }
             $this->assertSame('0.2.0', Updater::stagedVersion($root));
 
             $result = Updater::apply($root);
             $this->assertSame('0.2.0', $result['version']);
-            $this->assertSame(2, $result['files'], 'فقط VERSION و app/bootstrap.php باید جایگزین شوند');
+            $this->assertSame(3, $result['files'], 'VERSION، app/bootstrap.php و کاتالوگ پکیج‌ها جایگزین می‌شوند');
 
             $this->assertSame(
                 "<?php // نسخه تازه\n",
@@ -138,6 +178,7 @@ final class UpdaterTest extends TestCase
             $this->assertSame(null, Updater::stagedVersion($root), 'بسته پس از نصب پاک می‌شود');
         } finally {
             $remove($root);
+            $remove($outside);
         }
     }
 }

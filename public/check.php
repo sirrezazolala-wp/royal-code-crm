@@ -11,6 +11,10 @@ declare(strict_types=1);
 
 define('ROOT_PATH', dirname(__DIR__));
 
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+error_reporting(E_ALL);
+
 if (is_file(ROOT_PATH . '/config/installed.lock')) {
     http_response_code(404);
     exit('برنامه نصب شده است.');
@@ -22,6 +26,23 @@ if (!is_file(ROOT_PATH . '/app/autoload.php')) {
 }
 
 require_once ROOT_PATH . '/app/autoload.php';
+
+$configPath = ROOT_PATH . '/config/config.php';
+if (is_file($configPath)) {
+    $config = \RoyalCrm\Support\ConfigFile::read($configPath);
+    $db = is_array($config) && is_array($config['db'] ?? null) ? $config['db'] : null;
+    if ($db !== null) {
+        try {
+            $pdo = \RoyalCrm\Core\Database::connect($db);
+            if (\RoyalCrm\Core\Installer::usersCount($pdo) > 0) {
+                http_response_code(404);
+                exit('برنامه نصب شده است.');
+            }
+        } catch (Throwable $e) {
+            // ابزار بررسی در دسترس می‌ماند تا خطای واقعی نصب تشخیص‌پذیر باشد.
+        }
+    }
+}
 
 header('Content-Type: text/html; charset=utf-8');
 header('X-Robots-Tag: noindex, nofollow');
@@ -89,7 +110,7 @@ $row('پوشه config', is_dir(ROOT_PATH . '/config'), ROOT_PATH . '/config');
 $row(
     'دسترسی نوشتن config',
     is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config'),
-    is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config') ? 'آماده' : 'باید ۷۵۵ باشد'
+    is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config') ? 'آماده' : 'پوشه باید اجازه نوشتن برای PHP داشته باشد'
 );
 $row(
     'فونت IRANSansX',
@@ -107,7 +128,7 @@ if (!is_file($configPath)) {
         $row('خواندن config/config.php', is_array($config), is_array($config) ? 'درست' : 'آرایه نیست');
     } catch (Throwable $e) {
         $config = null;
-        $row('خواندن config/config.php', false, 'این فایل خطای PHP دارد: ' . $e->getMessage());
+        $row('خواندن config/config.php', false, 'فایل تنظیمات خوانده نشد؛ ساختار و دسترسی آن را بررسی کنید.');
     }
 
     $db = is_array($config) && is_array($config['db'] ?? null) ? $config['db'] : null;

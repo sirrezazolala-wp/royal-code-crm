@@ -49,10 +49,10 @@ final class UpdateController extends Controller
             $manifest = Updater::fetchManifest($root);
             Updater::saveManifest($root, $manifest);
         } catch (RuntimeException $e) {
+            error_log((string) $e);
             Session::flash(
                 'error',
-                'دانلود خودکار ممکن نشد: ' . $e->getMessage()
-                . ' — نگران نباشید: فایل ZIP را در بخش «نصب با فایل ZIP» همین صفحه آپلود کنید.'
+                'دانلود خودکار ممکن نشد. جزئیات در گزارش سرور ثبت شد؛ فایل ZIP را از بخش «نصب با فایل ZIP» همین صفحه بارگذاری کنید.'
             );
             redirect('/update');
         }
@@ -66,11 +66,16 @@ final class UpdateController extends Controller
         try {
             $package = Updater::downloadPackage($root, $manifest);
             $version = Updater::stage($root, $package);
+            if ($version !== $manifest['version']) {
+                Updater::discard($root);
+                throw new RuntimeException('شماره نسخه داخل بسته با فایل نسخه‌ها هماهنگ نیست.');
+            }
         } catch (RuntimeException $e) {
+            Updater::discard($root);
+            error_log((string) $e);
             Session::flash(
                 'error',
-                'دانلود خودکار ممکن نشد: ' . $e->getMessage()
-                . ' — فایل ZIP را در بخش «نصب با فایل ZIP» همین صفحه آپلود کنید.'
+                'دریافت یا بررسی بسته به‌روزرسانی انجام نشد. جزئیات در گزارش سرور ثبت شد؛ فایل ZIP را از صفحه به‌روزرسانی بارگذاری کنید.'
             );
             redirect('/update');
         }
@@ -108,7 +113,13 @@ final class UpdateController extends Controller
         try {
             $version = Updater::stage(ROOT_PATH, $package);
         } catch (RuntimeException $e) {
-            Session::flash('error', 'این فایل بسته برنامه نیست: ' . $e->getMessage());
+            error_log((string) $e);
+            Session::flash('error', 'فایل بارگذاری‌شده بسته معتبر برنامه نیست؛ جزئیات در گزارش سرور ثبت شد.');
+            redirect('/update');
+        }
+        if (version_compare($version, Updater::currentVersion(ROOT_PATH), '<')) {
+            Updater::discard(ROOT_PATH);
+            Session::flash('error', 'نصب نسخه قدیمی‌تر از فایل‌های فعلی مجاز نیست.');
             redirect('/update');
         }
 
@@ -118,7 +129,13 @@ final class UpdateController extends Controller
     /** اجرای مهاجرت‌های پایگاه داده، اگر نصب فایل‌ها انجام شده و مهاجرت مانده باشد. */
     public function database(): void
     {
-        $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
+        try {
+            $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
+        } catch (Throwable $e) {
+            error_log((string) $e);
+            Session::flash('error', 'مهاجرت پایگاه داده اجرا نشد. جزئیات در گزارش سرور ثبت شده است.');
+            redirect('/update');
+        }
         Session::flash(
             'success',
             $applied === []
@@ -134,17 +151,18 @@ final class UpdateController extends Controller
         try {
             $result = Updater::apply(ROOT_PATH);
         } catch (RuntimeException $e) {
-            Session::flash('error', 'جایگزینی فایل‌ها انجام نشد: ' . $e->getMessage());
+            error_log((string) $e);
+            Session::flash('error', 'جایگزینی فایل‌ها انجام نشد. جزئیات در گزارش سرور ثبت شده است.');
             redirect('/update');
         }
 
         try {
             $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
         } catch (Throwable $e) {
+            error_log((string) $e);
             Session::flash(
                 'error',
-                'فایل‌ها به‌روز شدند، اما مهاجرت پایگاه داده انجام نشد: ' . $e->getMessage()
-                . ' — در همین صفحه دکمه «اجرای مهاجرت‌ها» را بزنید.'
+                'فایل‌ها به‌روز شدند، اما مهاجرت پایگاه داده انجام نشد. جزئیات در گزارش سرور ثبت شده است؛ پس از بررسی، از همین صفحه مهاجرت‌ها را دوباره اجرا کنید.'
             );
             redirect('/update');
         }

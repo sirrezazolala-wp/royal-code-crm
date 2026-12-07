@@ -8,14 +8,13 @@ declare(strict_types=1);
  * اصل کار در app/install-page.php است تا آدرس /install هم، تا وقتی
  * config/config.php ساخته نشده، همین صفحه را نشان دهد.
  *
- * اگر خطایی رخ دهد، متن آن همین‌جا نمایش داده می‌شود تا روی لوکال‌هاست
- * صفحه ۵۰۰ گمراه‌کننده نباشد.
+ * خطاهای فنی در گزارش سرور ثبت می‌شوند و جزئیات محرمانه به مرورگر فرستاده نمی‌شود.
  */
 
 define('ROOT_PATH', dirname(__DIR__));
 
-ini_set('display_errors', '1');
-ini_set('display_startup_errors', '1');
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 
 /** متن خطا را نشان می‌دهد تا صفحه ۵۰۰ خالی نباشد. */
@@ -63,5 +62,6 @@ if ($missing !== []) {
 try {
     require ROOT_PATH . '/app/install-page.php';
 } catch (Throwable $e) {
-    install_fail('نصب متوقف شد. این متن خطا را برای توسعه‌دهنده بفرست: ' . (string) $e);
+    error_log((string) $e);
+    install_fail('نصب متوقف شد. جزئیات در گزارش خطای سرور ثبت شده است؛ فایل‌ها و پیش‌نیازهای نصب را بررسی کنید.');
 }

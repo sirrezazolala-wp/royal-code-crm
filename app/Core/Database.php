@@ -6,6 +6,7 @@ namespace RoyalCrm\Core;
 
 use PDO;
 use PDOStatement;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -122,6 +123,41 @@ final class Database
             implode(', ', array_fill(0, count($columns), '?'))
         );
         return self::insert($sql, array_values($row));
+    }
+
+    /**
+     * قفل نام‌دار MySQL برای سریال‌سازی عملیات حساس بین درخواست‌های هم‌زمان.
+     *
+     * @param callable(): mixed $work
+     */
+    public static function withAdvisoryLock(
+        string $name,
+        int $timeoutSeconds,
+        callable $work,
+        ?PDO $connection = null
+    ): mixed
+    {
+        if ($name === '' || strlen($name) > 64) {
+            throw new RuntimeException('نام قفل پایگاه داده معتبر نیست.');
+        }
+
+        $pdo = $connection ?? self::pdo();
+        $lock = $pdo->prepare('SELECT GET_LOCK(?, ?)');
+        $lock->execute([$name, max(0, $timeoutSeconds)]);
+        if ((int) $lock->fetchColumn() !== 1) {
+            throw new RuntimeException('قفل عملیات پایگاه داده در زمان مجاز دریافت نشد.');
+        }
+
+        try {
+            return $work();
+        } finally {
+            try {
+                $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+                $release->execute([$name]);
+            } catch (Throwable $e) {
+                error_log('Royal CRM could not release database advisory lock: ' . $e->getMessage());
+            }
+        }
     }
 
     /**

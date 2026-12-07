@@ -61,16 +61,33 @@ final class CalendarRulesTest extends TestCase
     {
         $action = SalesRules::forStage(Stages::PROPOSAL_SENT, self::utc('2024-03-20 06:30:00'), ['consent_contact' => 0]);
         $this->assertSame('ثبت رضایت مشتری برای پیگیری', $action['action']);
+
+        $initial = SalesRules::forStage(Stages::NEW_REQUEST, self::utc('2024-03-20 06:30:00'), []);
+        $this->assertTrue(str_contains($initial['action'], 'رضایت'), 'درخواست جدید نباید بدون رضایت به تماس منجر شود');
     }
 
     public function testFirstNoAnswerGetsRetryThenDecision(): void
     {
         $now = self::utc('2024-03-20 06:30:00');
 
-        $first = SalesRules::afterInteraction('call', 'no_answer', $now, [], 1);
+        $first = SalesRules::afterInteraction('call', 'no_answer', $now, ['consent_contact' => 1], 1);
         $this->assertSame('2024-03-23 06:30:00', $first['due'], 'تلاش مجدد در روز کاری بعد');
 
-        $second = SalesRules::afterInteraction('call', 'no_answer', $now, [], 2);
+        $second = SalesRules::afterInteraction('call', 'no_answer', $now, ['consent_contact' => 1], 2);
         $this->assertTrue(str_contains($second['action'], 'تصمیم'), 'پس از دومین بی‌پاسخی باید تصمیم گرفته شود');
+    }
+
+    public function testExternalContactSuggestionsRequireConsent(): void
+    {
+        $now = self::utc('2024-03-20 06:30:00');
+        foreach ([null, 0] as $consent) {
+            $lead = ['consent_contact' => $consent];
+            $stage = SalesRules::forStage(Stages::FIRST_CONTACT, $now, $lead);
+            $call = SalesRules::afterInteraction('call', 'no_answer', $now, $lead, 1);
+            $meeting = SalesRules::afterInteraction('consultation', 'no_show', $now, $lead, 1);
+            $this->assertTrue(str_contains($stage['action'], 'رضایت'), 'مرحله ارتباط نباید بدون رضایت پیشنهاد تماس دهد');
+            $this->assertTrue(str_contains($call['action'], 'رضایت'), 'تماس بی‌پاسخ نباید پیام/تماس مجدد پیشنهاد دهد');
+            $this->assertTrue(str_contains($meeting['action'], 'رضایت'), 'عدم حضور نباید هماهنگی مجدد پیشنهاد دهد');
+        }
     }
 }

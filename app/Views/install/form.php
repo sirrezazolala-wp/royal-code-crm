@@ -8,10 +8,7 @@
     <div class="alert alert-danger"><?= h($fatal) ?></div>
 <?php endif; ?>
 <?php if ($dbError !== null): ?>
-    <div class="alert alert-danger">
-        اتصال به پایگاه داده برقرار نشد. پیام سرور:
-        <p class="notice"><code><?= h($dbError) ?></code></p>
-    </div>
+    <div class="alert alert-danger"><?= h($dbError) ?></div>
 <?php endif; ?>
 <p class="muted">
     یک فرم، یک دکمه: اطلاعات پایگاه داده و حساب مدیر را پر کنید.
