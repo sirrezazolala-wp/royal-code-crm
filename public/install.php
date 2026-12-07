@@ -9,7 +9,7 @@ declare(strict_types=1);
  * config/config.php ساخته نشده، همین صفحه را نشان دهد.
  *
  * اگر خطایی رخ دهد، متن آن همین‌جا نمایش داده می‌شود تا روی لوکال‌هاست
- * صفحه خالی ۵۰۰ گمراه‌کننده نباشد.
+ * صفحه ۵۰۰ گمراه‌کننده نباشد.
  */
 
 define('ROOT_PATH', dirname(__DIR__));
@@ -18,9 +18,9 @@ ini_set('display_errors', '1');
 ini_set('display_startup_errors', '1');
 error_reporting(E_ALL);
 
-try {
-    require __DIR__ . '/../app/install-page.php';
-} catch (Throwable $e) {
+/** متن خطا را نشان می‌دهد تا صفحه ۵۰۰ خالی نباشد. */
+function install_fail(string $message): void
+{
     if (!headers_sent()) {
         http_response_code(500);
         header('Content-Type: text/html; charset=utf-8');
@@ -30,8 +30,38 @@ try {
         . '<title>خطای نصب</title></head>'
         . '<body style="font-family:Tahoma;padding:16px;line-height:1.8;background:#fff">'
         . '<h1 style="font-size:20px">خطای نصب</h1>'
-        . '<p>نصب متوقف شد. این متن را برای توسعه‌دهنده بفرست:</p>'
-        . '<pre style="direction:ltr;white-space:pre-wrap;background:#f3f4f6;padding:12px;'
-        . 'border-radius:8px;font-size:13px">' . htmlspecialchars((string) $e, ENT_QUOTES, 'UTF-8') . '</pre>'
+        . '<p>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<p><a href="check.php">بررسی فایل‌ها و محیط نصب</a></p>'
         . '</body></html>';
+    exit;
+}
+
+// اگر نسخه ناقص آپلود شده باشد، require فایل نبوده خطای مرگبار می‌دهد که
+// قابل گرفتن نیست؛ پس وجود فایل‌های اصلی پیش از require بررسی می‌شود.
+$required = [
+    'app/autoload.php',
+    'app/install-page.php',
+    'app/helpers.php',
+    'app/Views/install/layout.php',
+    'app/Views/install/form.php',
+    'app/Views/install/installed.php',
+    'app/Views/install/requirements.php',
+];
+$missing = [];
+foreach ($required as $file) {
+    if (!is_file(ROOT_PATH . '/' . $file)) {
+        $missing[] = $file;
+    }
+}
+if ($missing !== []) {
+    install_fail(
+        'نسخه نصب ناقص آپلود شده است. این فایل‌ها نیستند: ' . implode('، ', $missing)
+        . '. کل پوشه پروژه (از جمله پوشه app) را دوباره آپلود کنید.'
+    );
+}
+
+try {
+    require ROOT_PATH . '/app/install-page.php';
+} catch (Throwable $e) {
+    install_fail('نصب متوقف شد. این متن خطا را برای توسعه‌دهنده بفرست: ' . (string) $e);
 }

@@ -16,6 +16,11 @@ if (is_file(ROOT_PATH . '/config/installed.lock')) {
     exit('برنامه نصب شده است.');
 }
 
+if (!is_file(ROOT_PATH . '/app/autoload.php')) {
+    http_response_code(500);
+    exit('فایل app/autoload.php نیست؛ نسخه جدید ناقص آپلود شده است.');
+}
+
 require_once ROOT_PATH . '/app/autoload.php';
 
 header('Content-Type: text/html; charset=utf-8');
@@ -32,6 +37,36 @@ $rows = [];
 $row = static function (string $label, bool $ok, string $detail = '') use (&$rows): void {
     $rows[] = ['label' => $label, 'ok' => $ok, 'detail' => $detail];
 };
+
+$files = [
+    'app/autoload.php',
+    'app/bootstrap.php',
+    'app/install-page.php',
+    'app/helpers.php',
+    'app/routes.php',
+    'app/Views/install/layout.php',
+    'app/Views/install/form.php',
+    'app/Views/install/requirements.php',
+    'app/Views/install/installed.php',
+    'public/index.php',
+    'public/install.php',
+    'database/migrations/001_initial_schema.sql',
+];
+$missing = [];
+foreach ($files as $file) {
+    if (!is_file(ROOT_PATH . '/' . $file)) {
+        $missing[] = $file;
+    }
+}
+$row(
+    'فایل‌های برنامه',
+    $missing === [],
+    $missing === [] ? 'کامل' : 'این فایل‌ها نیستند: ' . implode('، ', $missing)
+);
+
+$versionFile = ROOT_PATH . '/VERSION';
+$version = is_file($versionFile) ? trim((string) file_get_contents($versionFile)) : '';
+$row('نسخه فایل‌ها', $version !== '', $version === '' ? 'فایل VERSION نیست' : $version);
 
 $row('نسخه PHP', version_compare(PHP_VERSION, '8.2.0', '>='), PHP_VERSION);
 $row('افزونه pdo_mysql', extension_loaded('pdo_mysql'), extension_loaded('pdo_mysql') ? 'فعال' : 'خاموش');

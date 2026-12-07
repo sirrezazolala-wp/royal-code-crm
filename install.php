@@ -10,4 +10,11 @@ declare(strict_types=1);
  * https://<دامنه>/install.php است و این فایل استفاده نمی‌شود.
  */
 
+if (!is_file(__DIR__ . '/public/install.php')) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    echo 'فایل public/install.php نیست؛ نسخه جدید ناقص آپلود شده است. کل پوشه پروژه را دوباره آپلود کنید.';
+    exit;
+}
+
 require __DIR__ . '/public/install.php';

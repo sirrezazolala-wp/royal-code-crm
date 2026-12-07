@@ -3,8 +3,17 @@
 declare(strict_types=1);
 
 // تنها نقطه ورود. دامنه یا زیردامنه باید به پوشه public اشاره کند.
+$bootstrap = __DIR__ . '/../app/bootstrap.php';
+
+if (!is_file($bootstrap)) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    echo 'فایل app/bootstrap.php نیست؛ نسخه جدید ناقص آپلود شده است. کل پوشه پروژه را دوباره آپلود کنید.';
+    exit;
+}
+
 try {
-    require __DIR__ . '/../app/bootstrap.php';
+    require $bootstrap;
 } catch (Throwable $e) {
     if (PHP_SAPI !== 'cli-server') {
         throw $e; // در هاست، bootstrap خودش صفحه خطا را نشان می‌دهد
