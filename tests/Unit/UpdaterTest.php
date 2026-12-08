@@ -44,18 +44,46 @@ final class UpdaterTest extends TestCase
 
     public function testManifestParsing(): void
     {
-        $manifest = Updater::parseManifest('{"version":"0.2.0","zip":"https://example.com/a.zip","notes":"x"}');
+        $json = json_encode([
+            'version' => '0.2.0',
+            'zip' => 'https://example.com/a.zip',
+            'notes' => 'x',
+            'released' => '2026-01-02',
+            'sha256' => str_repeat('a', 64),
+            'signature' => base64_encode('signature'),
+        ], JSON_UNESCAPED_SLASHES);
+        $manifest = Updater::parseManifest((string) $json);
         $this->assertSame('0.2.0', $manifest['version']);
         $this->assertSame('https://example.com/a.zip', $manifest['zip']);
         $this->assertSame('x', $manifest['notes']);
+        $this->assertTrue(str_contains(Updater::signaturePayload($manifest), "\n"), 'payload باید سطرهای canonical داشته باشد');
 
-        $this->assertSame('', Updater::parseManifest('{"version":"0.2.0"}')['zip'], 'نشانی بسته اختیاری است');
         $this->assertThrows(RuntimeException::class, static fn () => Updater::parseManifest('not json'));
         $this->assertThrows(RuntimeException::class, static fn () => Updater::parseManifest('{"version":"beta"}'));
         $this->assertThrows(
             RuntimeException::class,
             static fn () => Updater::parseManifest('{"version":"1.0.0","zip":"http://example.com/a.zip"}')
         );
+        $invalidDate = str_replace('2026-01-02', '2026-02-30', (string) $json);
+        $this->assertThrows(RuntimeException::class, static fn () => Updater::parseManifest($invalidDate));
+    }
+
+    public function testManifestSignatureRejectsAlteredFields(): void
+    {
+        $keys = $this->createReleaseKeyPair();
+        $manifest = [
+            'version' => '0.4.0',
+            'released' => '2026-01-02',
+            'notes' => 'signed release',
+            'zip' => 'https://example.com/release.zip',
+            'sha256' => str_repeat('a', 64),
+        ];
+        openssl_sign(Updater::signaturePayload($manifest), $signature, $keys['private'], OPENSSL_ALGO_SHA256);
+        $manifest['signature'] = base64_encode($signature);
+        Updater::verifyManifest($manifest, $keys['public']);
+
+        $manifest['notes'] = 'altered release';
+        $this->assertThrows(RuntimeException::class, static fn () => Updater::verifyManifest($manifest, $keys['public']));
     }
 
     public function testCurrentVersionComesFromVersionFile(): void
@@ -142,12 +170,42 @@ final class UpdaterTest extends TestCase
             $zip->addFromString('pkg/install.php', "<?php // نصب‌کننده\n");
             $zip->close();
 
+            $keys = $this->createReleaseKeyPair();
+            file_put_contents(
+                $root . '/config/update.php',
+                "<?php return " . var_export(['public_key' => $keys['public']], true) . ";\n"
+            );
+            $manifest = $this->signReleaseManifest([
+                'version' => '0.2.0',
+                'released' => '2026-01-02',
+                'notes' => 'test release',
+                'zip' => 'https://example.com/release.zip',
+                'sha256' => (string) hash_file('sha256', $zipPath),
+            ], $keys['private']);
+            Updater::saveManifest($root, $manifest);
+            $this->assertSame('0.2.0', Updater::cachedManifest($root)['version'] ?? null);
+            $cachedPath = Updater::manifestPath($root);
+            $cachedData = json_decode((string) file_get_contents($cachedPath), true);
+            $cachedData['notes'] = 'tampered cache';
+            file_put_contents($cachedPath, json_encode($cachedData));
+            $this->assertSame(null, Updater::cachedManifest($root), 'cache دستکاری‌شده پذیرفته نشود');
+            Updater::saveManifest($root, $manifest);
+
             mkdir($root . '/storage/updates', 0777, true);
             mkdir($outside, 0777, true);
             file_put_contents($outside . '/keep.txt', 'safe');
             $symlinkCreated = @symlink($outside, $root . '/storage/updates/stage');
 
-            $this->assertSame('0.2.0', Updater::stage($root, $zipPath), 'نسخه بسته خوانده نشد');
+            $wrongHashManifest = $this->signReleaseManifest(
+                array_merge($manifest, ['sha256' => str_repeat('0', 64)]),
+                $keys['private']
+            );
+            $this->assertThrows(
+                RuntimeException::class,
+                static fn () => Updater::stage($root, $zipPath, $wrongHashManifest),
+                'ZIP با hash نادرست نباید آماده شود'
+            );
+            $this->assertSame('0.2.0', Updater::stage($root, $zipPath, $manifest), 'نسخه بسته خوانده نشد');
             if ($symlinkCreated) {
                 $this->assertSame(
                     'safe',
@@ -156,7 +214,8 @@ final class UpdaterTest extends TestCase
                 );
             }
             $this->assertSame('0.2.0', Updater::stagedVersion($root));
-
+            $stagedBootstrap = $root . '/storage/updates/stage/app/bootstrap.php';
+            file_put_contents($stagedBootstrap, '<?php // tampered' . PHP_EOL);
             $result = Updater::apply($root);
             $this->assertSame('0.2.0', $result['version']);
             $this->assertSame(4, $result['files'], 'VERSION، htaccess، app/bootstrap.php و کاتالوگ پکیج‌ها جایگزین می‌شوند');
@@ -187,5 +246,38 @@ final class UpdaterTest extends TestCase
             $remove($root);
             $remove($outside);
         }
+    }
+
+    /** @return array{private: string, public: string} */
+    private function createReleaseKeyPair(): array
+    {
+        $privateKey = openssl_pkey_new([
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'private_key_bits' => 3072,
+        ]);
+        if ($privateKey === false || !openssl_pkey_export($privateKey, $privatePem)) {
+            throw new RuntimeException('ساخت کلید آزمایشی انتشار ممکن نشد.');
+        }
+        $details = openssl_pkey_get_details($privateKey);
+        if (!is_array($details) || !is_string($details['key'] ?? null)) {
+            throw new RuntimeException('خواندن کلید عمومی آزمایشی ممکن نشد.');
+        }
+        return ['private' => $privatePem, 'public' => $details['key']];
+    }
+
+    /** @param array<string, string> $manifest
+     *  @return array<string, string>
+     */
+    private function signReleaseManifest(array $manifest, string $privatePem): array
+    {
+        unset($manifest['signature']);
+        $privateKey = openssl_pkey_get_private($privatePem);
+        if ($privateKey === false
+            || !openssl_sign(Updater::signaturePayload($manifest), $signature, $privateKey, OPENSSL_ALGO_SHA256)
+        ) {
+            throw new RuntimeException('امضای manifest آزمایشی انجام نشد.');
+        }
+        $manifest['signature'] = base64_encode($signature);
+        return $manifest;
     }
 }

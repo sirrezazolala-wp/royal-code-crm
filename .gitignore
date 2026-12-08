@@ -2,6 +2,7 @@ config/config.php
 config/install.key
 config/update.php
 config/installed.lock
+royal-crm-release-private.pem
 storage/
 vendor/
 *.log

@@ -15,10 +15,7 @@ use ZipArchive;
 
 /**
  * به‌روزرسانی از داخل پنل، فقط برای مدیر.
- *
- * ابزار به‌روزرسانی مدیریتی. دریافت‌ها و ZIP هنوز از نظر امضای رمزنگاری‌شده تأیید نمی‌شوند.
- * پیش از Migration از پایگاه داده پشتیبان می‌گیرد و در شکست، بازیابی خودکار را امتحان می‌کند؛
- * تا تکمیل اصالت‌سنجی بسته، قابلیت فقط برای محیط آزمایشی است و Production-ready محسوب نمی‌شود.
+ * manifest، ZIP و فایل‌های آماده پیش از نصب با امضای ناشر و SHA-256 بررسی می‌شوند.
  */
 final class UpdateController extends Controller
 {
@@ -52,7 +49,7 @@ final class UpdateController extends Controller
             error_log((string) $e);
             Session::flash(
                 'error',
-                'دانلود خودکار ممکن نشد. جزئیات در گزارش سرور ثبت شد؛ فایل ZIP را از بخش «نصب با فایل ZIP» همین صفحه بارگذاری کنید.'
+                'بررسی manifest یا امضای ناشر انجام نشد. کلید عمومی و تنظیمات انتشار را بررسی کنید؛ جزئیات در گزارش سرور ثبت شد.'
             );
             redirect('/update');
         }
@@ -65,7 +62,7 @@ final class UpdateController extends Controller
 
         try {
             $package = Updater::downloadPackage($root, $manifest);
-            $version = Updater::stage($root, $package);
+            $version = Updater::stage($root, $package, $manifest);
             if ($version !== $manifest['version']) {
                 Updater::discard($root);
                 throw new RuntimeException('شماره نسخه داخل بسته با فایل نسخه‌ها هماهنگ نیست.');
@@ -75,7 +72,7 @@ final class UpdateController extends Controller
             error_log((string) $e);
             Session::flash(
                 'error',
-                'دریافت یا بررسی بسته به‌روزرسانی انجام نشد. جزئیات در گزارش سرور ثبت شد؛ فایل ZIP را از صفحه به‌روزرسانی بارگذاری کنید.'
+                'دریافت یا بررسی بسته انجام نشد؛ کلید، manifest یا دسترسی دانلود را بررسی کنید. در صورت نیاز ZIP همان انتشار امضاشده را بارگذاری کنید؛ جزئیات در گزارش سرور است.'
             );
             redirect('/update');
         }
@@ -111,10 +108,16 @@ final class UpdateController extends Controller
         }
 
         try {
-            $version = Updater::stage(ROOT_PATH, $package);
+            $manifest = Updater::cachedManifest(ROOT_PATH);
+            if ($manifest === null) {
+                $manifest = Updater::fetchManifest(ROOT_PATH);
+                Updater::saveManifest(ROOT_PATH, $manifest);
+            }
+            $version = Updater::stage(ROOT_PATH, $package, $manifest);
         } catch (RuntimeException $e) {
             error_log((string) $e);
-            Session::flash('error', 'فایل بارگذاری‌شده بسته معتبر برنامه نیست؛ جزئیات در گزارش سرور ثبت شد.');
+            Updater::discard(ROOT_PATH);
+            Session::flash('error', 'اصالت فایل ZIP تأیید نشد؛ فقط بسته مطابق manifest امضاشده نصب می‌شود. جزئیات در گزارش سرور ثبت شد.');
             redirect('/update');
         }
         if (version_compare($version, Updater::currentVersion(ROOT_PATH), '<')) {

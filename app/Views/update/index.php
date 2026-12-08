@@ -4,9 +4,12 @@
 </div>
 
 <div class="alert alert-danger">
-    به‌روزرسانی فعلی برای Production تأیید نشده است: بسته‌ها هنوز امضای دیجیتال معتبر ندارند.
-    پیش از Migration پشتیبان فشردهٔ پایگاه داده گرفته و در شکست، بازگردانی خودکار انجام می‌شود؛ بااین‌حال روی هاست عملیاتی از دکمه‌های این صفحه استفاده نکنید تا اصالت بسته نیز تأیید شود.
+    به‌روزرسانی نسخهٔ ۰.۴.۰ هنوز برای Production تأیید یا منتشر نشده است؛ کلید خصوصی انتشار و آزمون ارتقای واقعی از نسخهٔ ۰.۳.۵ باقی مانده‌اند.
+    updater اکنون فقط manifest امضاشده و ZIP منطبق با SHA-256 را می‌پذیرد. تا تنظیم کلید عمومی معتبر و تکمیل آزمون‌ها، از این صفحه برای ارتقای عملیاتی استفاده نکنید.
 </div>
+<?php if ($settings['public_key'] === ''): ?>
+    <div class="alert alert-warning">کلید عمومی ناشر در <code>config/update.php</code> تنظیم نشده است؛ دریافت و نصب بسته تا تنظیم آن غیرفعال می‌ماند.</div>
+<?php endif; ?>
 
 <?php if ($manifest !== null && $newer): ?>
     <div class="alert alert-warning">
@@ -19,31 +22,34 @@
 
 <div class="card">
     <h2>راه اول: یک دکمه</h2>
-    <p>این دکمه فایل‌ها را از منبع تنظیم‌شده دریافت و Migrationهای معلق را اجرا می‌کند؛ بسته هنوز اصالت‌سنجی رمزنگاری‌شده نمی‌شود. پیش از Migration پشتیبان دیتابیس ذخیره می‌شود و در شکست، بازگردانی خودکار تلاش خواهد شد. فقط در محیط آزمایشی استفاده کنید.</p>
+    <p>manifest با کلید عمومی ناشر بررسی می‌شود و hash بسته تطبیق داده می‌شود؛ پیش از نصب، فایل‌ها دوباره از ZIP تأییدشده استخراج و کنترل می‌شوند. سپس Migrationهای معلق اجرا می‌شوند؛ پیش از Migration از پایگاه داده پشتیبان گرفته می‌شود.</p>
     <form method="post" action="<?= e(url('/update/run')) ?>" class="inline">
         <?= csrf_field() ?>
-        <button class="btn btn-primary" type="submit" <?= $hasZip ? '' : 'disabled' ?>>بررسی و به‌روزرسانی</button>
+        <button class="btn btn-primary" type="submit" <?= $hasZip && $settings['public_key'] !== '' ? '' : 'disabled' ?>>بررسی و به‌روزرسانی</button>
     </form>
     <p class="muted">
-        اگر هاست اجازه دانلود ندهد یا مخزن خصوصی باشد، این دکمه پیام خطا می‌دهد؛ برو سراغ راه دوم.
+        دانلود دستی نیز فقط با manifest امضاشده و کلید عمومی تنظیم‌شده پذیرفته می‌شود؛ ZIP دلخواه قابل نصب نیست.
     </p>
 </div>
 
 <div class="card">
-    <h2>راه دوم: با فایل ZIP (اگر راه اول خطا داد)</h2>
+    <h2>نصب بستهٔ تأییدشده با فایل ZIP</h2>
     <ol>
         <li>
-            <a href="<?= e($settings['zip_url']) ?>" target="_blank" rel="noopener">این فایل را دانلود کن</a>.
+            <?php if ($manifest !== null): ?>
+                <a href="<?= e($manifest['zip']) ?>" target="_blank" rel="noopener">بستهٔ نسخهٔ امضاشده را دانلود کن</a>.
+            <?php else: ?>
+                <a href="<?= e($settings['release_url']) ?>" target="_blank" rel="noopener">صفحهٔ انتشار رسمی را باز کن</a> و ZIP همان نسخه را دریافت کن.
+            <?php endif; ?>
             اگر گیت‌هاب رمز خواست، با همان حساب وارد شو.
         </li>
-        <li>همان فایل را در کادر زیر انتخاب کن.</li>
-        <li><strong>نصب</strong> را فقط در محیط آزمایشی بزن؛ اصالت ZIP به‌صورت رمزنگاری‌شده بررسی نمی‌شود.</li>
+        <li>همان ZIP را انتخاب کن؛ سرور باید manifest امضاشده را دریافت و hash دقیق بسته را تأیید کند.</li>
     </ol>
     <form method="post" action="<?= e(url('/update/upload')) ?>" enctype="multipart/form-data" class="stack">
         <?= csrf_field() ?>
         <input type="file" name="package" accept=".zip,application/zip" required>
         <div class="form-actions">
-            <button class="btn btn-primary" type="submit">نصب</button>
+            <button class="btn btn-primary" type="submit" <?= $settings['public_key'] !== '' ? '' : 'disabled' ?>>بررسی و نصب</button>
         </div>
     </form>
 </div>

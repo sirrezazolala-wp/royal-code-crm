@@ -42,6 +42,25 @@ jobs:
       - name: Unit tests
         run: php tests/run.php
 
+      - name: Signed release manifest smoke test
+        run: |
+          set -euo pipefail
+          TEMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TEMP_DIR/private.pem"
+          openssl pkey -in "$TEMP_DIR/private.pem" -pubout -out "$TEMP_DIR/public.pem"
+          git archive --format=zip --output="$TEMP_DIR/package.zip" "$GITHUB_SHA"
+          export ROYAL_CRM_RELEASE_PRIVATE_KEY_FILE="$TEMP_DIR/private.pem"
+          php bin/create-release-manifest.php \
+            "$TEMP_DIR/package.zip" \
+            https://example.com/release.zip \
+            "$TEMP_DIR/version.json" \
+            "v$(tr -d '[:space:]' < VERSION)"
+          export RELEASE_TEST_MANIFEST="$TEMP_DIR/version.json"
+          export RELEASE_TEST_PUBLIC_KEY="$TEMP_DIR/public.pem"
+          php -r 'require "app/autoload.php"; $manifest = json_decode(file_get_contents(getenv("RELEASE_TEST_MANIFEST")), true); RoyalCrm\Core\Updater::verifyManifest($manifest, file_get_contents(getenv("RELEASE_TEST_PUBLIC_KEY")));'
+          php bin/verify-release.php "$TEMP_DIR/version.json" "$TEMP_DIR/package.zip" "$TEMP_DIR/public.pem"
+
       - name: ${{ matrix.database.name }} integration tests
         env:
           CRM_TEST_DB_HOST: 127.0.0.1

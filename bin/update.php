@@ -35,7 +35,9 @@ try {
         if ($zip === '' || !is_file($zip)) {
             exit('مسیر فایل ZIP را بدهید: php bin/update.php apply /path/to/package.zip' . PHP_EOL);
         }
-        $version = Updater::stage($root, $zip);
+        $manifest = Updater::fetchManifest($root);
+        Updater::saveManifest($root, $manifest);
+        $version = Updater::stage($root, $zip, $manifest);
         $result = Updater::apply($root);
         echo 'فایل‌های نسخه ' . $version . ' جایگزین شد (' . $result['files'] . ' فایل).' . PHP_EOL;
         echo 'پشتیبان فایل‌های قبلی: ' . $result['backup'] . PHP_EOL;
