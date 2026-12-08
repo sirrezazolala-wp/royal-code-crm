@@ -150,6 +150,9 @@ final class ProposalService
                 if (!in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
                     LeadService::transitionStage($lead, Stages::PROPOSAL_SENT, $userId);
                 }
+                if (in_array((int) $lead['stage'], [Stages::PROPOSAL_SENT, Stages::READY_FOR_CONTRACT], true)) {
+                    LeadService::refreshCurrentAction($lead);
+                }
                 self::note((int) $lead['id'], 'ارسال نسخه ' . $versionLabel . ' پیشنهاد همکاری', $userId);
             });
         });
@@ -182,8 +185,8 @@ final class ProposalService
             }
 
             $nowUtc = Clock::toUtc($now);
-            Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId): void {
-                ProposalRepository::setStatus($proposalId, 'accepted', $nowUtc);
+            Database::transaction(static function () use ($proposalId, $lead, $nowUtc, $userId, $latest): void {
+                ProposalRepository::setStatus($proposalId, 'accepted', $nowUtc, (int) $latest['id']);
                 if ((int) $lead['stage'] === Stages::PROPOSAL_SENT) {
                     LeadService::transitionStage($lead, Stages::READY_FOR_CONTRACT, $userId);
                 }

@@ -36,6 +36,16 @@ final class Installer
         return rtrim($root, '/') . '/config/installed.lock';
     }
 
+    public static function installKeyPath(string $root): string
+    {
+        return rtrim($root, '/') . '/config/install.key';
+    }
+
+    public static function isValidInstallKey(string $key): bool
+    {
+        return preg_match('/^[a-f0-9]{64}$/i', trim($key)) === 1;
+    }
+
     public static function isInstalled(string $root): bool
     {
         return is_file(self::lockPath($root));
@@ -220,7 +230,7 @@ final class Installer
         $path = self::lockPath($root);
         $written = @file_put_contents(
             $path,
-            'نصب در ' . gmdate('Y-m-d H:i:s') . " UTC انجام شد.\nفایل public/install.php را پاک کنید.\n",
+            'نصب در ' . gmdate('Y-m-d H:i:s') . " UTC انجام شد.\nفایل‌های install.php و public/install.php را پاک کنید؛ این قفل را نگه دارید.\n",
             LOCK_EX
         );
         if ($written === false || !is_file($path)) {

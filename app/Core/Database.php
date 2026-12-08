@@ -68,6 +68,11 @@ final class Database
         self::$pdo = $pdo;
     }
 
+    public static function hasConnection(): bool
+    {
+        return self::$pdo !== null;
+    }
+
     /** @param array<int|string, mixed> $params */
     public static function run(string $sql, array $params = []): PDOStatement
     {

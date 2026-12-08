@@ -45,7 +45,7 @@ function ask_required(string $question): string
 echo 'نصب CRM رویال‌کد' . PHP_EOL . PHP_EOL;
 
 if (Installer::isInstalled(ROOT_PATH)) {
-    exit('این برنامه قبلاً نصب شده است. برای نصب دوباره، فایل config/installed.lock را پاک کنید.' . PHP_EOL);
+    exit('این برنامه قبلاً نصب شده است. نصب دوباره فقط پس از پشتیبان‌گیری و استفاده از پایگاه داده خالی مجاز است؛ قفل config/installed.lock را برای پایگاه داده موجود پاک نکنید.' . PHP_EOL);
 }
 
 $configPath = Installer::configPath(ROOT_PATH);
@@ -109,6 +109,6 @@ try {
 
 echo PHP_EOL . 'نصب کامل شد. شناسه مدیر: ' . $adminId . PHP_EOL;
 echo PHP_EOL . 'گام‌های بعدی:' . PHP_EOL;
-echo '  ۱. فایل public/install.php را پاک کنید.' . PHP_EOL;
+echo '  ۱. فایل‌های install.php و public/install.php را پاک کنید؛ config/installed.lock را نگه دارید.' . PHP_EOL;
 echo '  ۲. وارد برنامه شوید و از صفحه کاربران یک کارشناس بسازید.' . PHP_EOL;
 echo '  ۳. پشتیبان اولیه بگیرید (docs/backup-restore.md).' . PHP_EOL;

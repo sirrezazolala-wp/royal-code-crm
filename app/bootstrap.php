@@ -29,6 +29,11 @@ if (!is_file(ROOT_PATH . '/config/config.php')
     exit;
 }
 
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: same-origin');
+header('Cache-Control: no-store, private');
+
 require __DIR__ . '/helpers.php';
 
 // آدرس پایه از همان آدرسی که صفحه با آن باز شده حساب می‌شود، نه از فایل

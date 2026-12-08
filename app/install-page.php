@@ -118,7 +118,12 @@ $autoBasePath = Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] 
 
 $pdo = null;
 $dbError = null;
-$installBlocked = false;
+$installKeyPath = Installer::installKeyPath(ROOT_PATH);
+$installKey = is_file($installKeyPath) && !is_link($installKeyPath)
+    ? trim((string) @file_get_contents($installKeyPath))
+    : '';
+$authorizationReady = Installer::isValidInstallKey($installKey);
+$installBlocked = !$authorizationReady;
 $installed = Installer::isInstalled(ROOT_PATH);
 $hasUsers = false;
 if ($configFileExists && !$installed) {
@@ -160,7 +165,10 @@ if ($isPost && !$installed && !$installBlocked) {
         exit;
     }
 
-    if ($requirementsOk) {
+    if (!$authorizationReady || !hash_equals($installKey, ins_post('install_key'))) {
+        http_response_code(403);
+        $errors['install_key'] = 'کلید مجوز نصب معتبر نیست؛ آن را از فایل config/install.key وارد کنید.';
+    } elseif ($requirementsOk) {
         $v = new Validator();
         $host = $v->line('db_host', ins_post('db_host'), 255, true);
         $port = $v->int('db_port', ins_post('db_port') === '' ? '3306' : ins_post('db_port'), 1, 65535) ?? 3306;
@@ -221,6 +229,9 @@ if ($isPost && !$installed && !$installBlocked) {
                         'password' => ins_raw('password'),
                     ]);
 
+                    if (!@unlink($installKeyPath)) {
+                        error_log('Royal CRM installer could not remove the consumed install key.');
+                    }
                     ins_page('نصب کامل شد', ins_partial('installed', [
                         'done' => true,
                         'login' => $basePath . '/login',
@@ -249,7 +260,9 @@ if ($installed) {
 }
 
 if ($installBlocked) {
-    $message = $dbError ?? 'فایل تنظیمات موجود معتبر نیست. برای جلوگیری از بازنویسی تنظیمات یا پایگاه داده، نصب متوقف شد.';
+    $message = !$authorizationReady
+        ? 'نصب وب تا زمان ایجاد کلید یک‌بارمصرف config/install.key متوقف است. از راهنمای نصب، کلید ۶۴ رقمی تصادفی بسازید و در این پوشه قرار دهید.'
+        : ($dbError ?? 'فایل تنظیمات موجود معتبر نیست. برای جلوگیری از بازنویسی تنظیمات یا پایگاه داده، نصب متوقف شد.');
     ins_page(
         'نصب متوقف شد',
         '<div class="alert alert-danger">' . h($message) . '</div>'

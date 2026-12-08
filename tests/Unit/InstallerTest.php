@@ -89,6 +89,13 @@ final class InstallerTest extends TestCase
         );
     }
 
+    public function testInstallKeyMustBeA64CharacterHexSecret(): void
+    {
+        $this->assertTrue(Installer::isValidInstallKey(str_repeat('a', 64)));
+        $this->assertTrue(!Installer::isValidInstallKey(str_repeat('a', 63)));
+        $this->assertTrue(!Installer::isValidInstallKey(str_repeat('g', 64)));
+    }
+
     public function testBasePathIsDetectedFromScriptName(): void
     {
         $this->assertSame('', Installer::basePathFromScript('/install.php'));

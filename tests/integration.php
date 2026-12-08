@@ -7,16 +7,21 @@ declare(strict_types=1);
  * در CI سرویس MySQL جداگانه ساخته می‌شود.
  */
 
+use RoyalCrm\Core\Auth;
 use RoyalCrm\Core\Database;
 use RoyalCrm\Core\Installer;
 use RoyalCrm\Core\Migrator;
+use RoyalCrm\Repositories\CalendarRepository;
 use RoyalCrm\Repositories\InteractionRepository;
 use RoyalCrm\Repositories\LeadRepository;
+use RoyalCrm\Repositories\LoginRateLimitRepository;
 use RoyalCrm\Repositories\ProposalRepository;
 use RoyalCrm\Services\LeadService;
 use RoyalCrm\Services\ProposalService;
 use RoyalCrm\Services\UserService;
+use RoyalCrm\Support\Clock;
 use RoyalCrm\Support\ValidationException;
+use RoyalCrm\Support\WorkCalendar;
 use RoyalCrm\Domain\Stages;
 
 define('ROOT_PATH', dirname(__DIR__));
@@ -43,7 +48,7 @@ if ($existingTables !== 0) {
 }
 
 $pending = Migrator::pending($pdo, ROOT_PATH . '/database/migrations');
-if ($pending !== ['001_initial_schema.sql']) {
+if ($pending !== ['001_initial_schema.sql', '002_production_integrity.sql']) {
     throw new RuntimeException('پایگاه داده CI باید خالی باشد و مهاجرت اولیه در انتظار بماند.');
 }
 $ledgerExists = $pdo->query(
@@ -56,11 +61,67 @@ if (Installer::usersCount($pdo) !== 0) {
     throw new RuntimeException('نبودن جدول users باید فقط به‌عنوان پایگاه داده خالی شناخته شود.');
 }
 $initialSchema = (string) file_get_contents(ROOT_PATH . '/database/migrations/001_initial_schema.sql');
-$pdo->exec(Migrator::statements($initialSchema)[0]);
+$initialStatements = Migrator::statements($initialSchema);
+$pdo->exec($initialStatements[0]);
+if (Installer::usersCount($pdo) !== 0) {
+    throw new RuntimeException('جدول خالی users باید صفر کاربر گزارش کند.');
+}
+foreach (array_slice($initialStatements, 1) as $statement) {
+    $pdo->exec($statement);
+}
+
+// داده‌های موجود در نسخه 0.3.5 را پیش از مهاجرت افزایشی می‌سازیم تا حفظ آن‌ها بررسی شود.
+$legacyAt = '2024-01-01 12:00:00';
+$legacyUser = $pdo->prepare(
+    'INSERT INTO users (username, display_name, password_hash, role, is_active, created_at, updated_at)'
+    . ' VALUES (?, ?, ?, ?, 1, ?, ?)'
+);
+$legacyUser->execute(['legacy_member', 'کاربر قبلی', password_hash('legacy-password', PASSWORD_DEFAULT), 'member', $legacyAt, $legacyAt]);
+$legacyUserId = (int) $pdo->lastInsertId();
+$legacyLeadInsert = $pdo->prepare(
+    'INSERT INTO leads (full_name, mobile, consent_contact, requested_at, stage, stage_changed_at, created_by, created_at, updated_at)'
+    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+$legacyLeadInsert->execute(['مشتری قبلی', '09121111111', 1, $legacyAt, Stages::NEW_REQUEST, $legacyAt, $legacyUserId, $legacyAt, $legacyAt]);
+$legacyLeadId = (int) $pdo->lastInsertId();
+$legacyProposalInsert = $pdo->prepare(
+    'INSERT INTO proposals (lead_id, status, decided_at, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+);
+$legacyProposalInsert->execute([$legacyLeadId, 'accepted', $legacyAt, $legacyUserId, $legacyAt, $legacyAt]);
+$legacyProposalId = (int) $pdo->lastInsertId();
+$legacyVersionInsert = $pdo->prepare(
+    'INSERT INTO proposal_versions (proposal_id, version_no, package_code, package_name, price_toman,'
+    . ' delivery_working_days, payment_terms, inclusions, exclusions, dependencies, customer_name, mobile,'
+    . ' issued_at, valid_until, created_by, created_at) VALUES (?, 1, ?, ?, 100000, 10, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+$legacyVersionInsert->execute([
+    $legacyProposalId, 'basic', 'پایه', 'شرایط قدیمی', 'خدمات قدیمی', 'مستثنیات قدیمی', 'وابستگی قدیمی',
+    'مشتری قبلی', '09121111111', $legacyAt, '2024-01-08 12:00:00', $legacyUserId, $legacyAt,
+]);
+$legacyVersionId = (int) $pdo->lastInsertId();
+$legacyCheck = $pdo->prepare(
+    'INSERT INTO project_start_checks (lead_id, check_code, confirmed_by, confirmed_at) VALUES (?, ?, ?, ?)'
+);
+$legacyCheck->execute([$legacyLeadId, 'scope_confirmed', $legacyUserId, $legacyAt]);
 
 $applied = Migrator::run($pdo, ROOT_PATH . '/database/migrations');
-if ($applied !== ['001_initial_schema.sql'] || Migrator::pending($pdo, ROOT_PATH . '/database/migrations') !== []) {
+if ($applied !== ['001_initial_schema.sql', '002_production_integrity.sql'] || Migrator::pending($pdo, ROOT_PATH . '/database/migrations') !== []) {
     throw new RuntimeException('اجرای مهاجرت MySQL نتیجه مورد انتظار نداشت.');
+}
+$preservedLead = Database::one('SELECT full_name, mobile, consent_contact, consent_status FROM leads WHERE id = ?', [$legacyLeadId]);
+$preservedProposal = Database::one('SELECT status, accepted_version_id FROM proposals WHERE id = ?', [$legacyProposalId]);
+$preservedCheckEvent = Database::one(
+    'SELECT is_confirmed, actor_id, occurred_at FROM project_start_check_events WHERE lead_id = ? AND check_code = ?',
+    [$legacyLeadId, 'scope_confirmed']
+);
+if ($preservedLead === null || $preservedLead['full_name'] !== 'مشتری قبلی'
+    || $preservedLead['mobile'] !== '09121111111' || $preservedLead['consent_status'] !== 'granted'
+    || $preservedProposal === null || $preservedProposal['status'] !== 'accepted'
+    || (int) $preservedProposal['accepted_version_id'] !== $legacyVersionId
+    || $preservedCheckEvent === null || (int) $preservedCheckEvent['is_confirmed'] !== 1
+    || (int) $preservedCheckEvent['actor_id'] !== $legacyUserId
+) {
+    throw new RuntimeException('مهاجرت افزایشی باید داده‌های موجود مشتری، پیشنهاد پذیرفته‌شده و چک‌لیست را حفظ و نگاشت کند.');
 }
 
 $adminId = UserService::create([
@@ -86,6 +147,44 @@ $leadId = (int) ($leadResult['id'] ?? 0);
 if ($leadId < 1 || LeadRepository::find($leadId) === null) {
     throw new RuntimeException('ثبت پرونده واقعی در MySQL موفق نشد.');
 }
+if ((int) $pdo->query('SELECT COUNT(*) FROM lead_consent_events WHERE lead_id = ' . $leadId)->fetchColumn() !== 1) {
+    throw new RuntimeException('رضایت اولیه باید در جدول رویدادهای رضایت ثبت شود.');
+}
+
+$instagramOnly = LeadService::create([
+    'full_name' => 'مشتری اینستاگرامی',
+    'instagram_handle' => 'royal_customer_test',
+    'owner_id' => (string) $adminId,
+], $adminId, false);
+$instagramLead = LeadRepository::find((int) ($instagramOnly['id'] ?? 0));
+if ($instagramLead === null || $instagramLead['mobile'] !== null || $instagramLead['instagram_handle'] !== 'royal_customer_test') {
+    throw new RuntimeException('ثبت مشتری اینستاگرامی بدون شماره موبایل انجام نشد.');
+}
+
+$consentLeadResult = LeadService::create([
+    'full_name' => 'مشتری لغو رضایت',
+    'mobile' => '09122222222',
+    'consent_status' => 'granted',
+    'owner_id' => (string) $adminId,
+], $adminId, false);
+$consentLeadId = (int) ($consentLeadResult['id'] ?? 0);
+$consentLead = LeadRepository::find($consentLeadId);
+if ($consentLead === null || (int) $consentLead['next_action_external'] !== 1) {
+    throw new RuntimeException('اقدام بیرونی با رضایت معتبر باید نشان‌گذاری شود.');
+}
+LeadService::update($consentLeadId, [
+    'full_name' => 'مشتری لغو رضایت',
+    'mobile' => '09122222222',
+    'consent_status' => 'revoked',
+    'owner_id' => (string) $adminId,
+], $adminId);
+$revokedLead = LeadRepository::find($consentLeadId);
+if ($revokedLead === null || $revokedLead['consent_status'] !== 'revoked'
+    || (int) $revokedLead['next_action_external'] !== 0
+    || $revokedLead['next_action'] !== 'بررسی و ثبت رضایت مشتری پیش از تماس یا پیام'
+) {
+    throw new RuntimeException('پس‌گرفتن رضایت باید اقدام بیرونی را به اقدام داخلی تبدیل کند.');
+}
 
 LeadService::addInteraction($leadId, [
     'type' => 'call',
@@ -102,6 +201,13 @@ if (count(InteractionRepository::forLead($leadId)) !== 2) {
 LeadService::changeStage($leadId, ['stage' => (string) Stages::READY_FOR_PROPOSAL], $adminId);
 $proposalId = ProposalService::create($leadId, ['package_code' => 'basic'], $adminId);
 ProposalService::send($proposalId, $adminId);
+LeadService::addInteraction($leadId, [
+    'type' => 'note',
+    'result' => 'آزمون حفظ اقدام دستی',
+    'next_action' => 'اقدام دستی مهم',
+    'next_action_due_at' => '2024-03-22T08:00',
+    'next_action_external' => '1',
+], $adminId);
 ProposalService::saveVersion($proposalId, ['package_code' => 'economy'], $adminId);
 $versions = ProposalRepository::versions($proposalId);
 if (count($versions) !== 2
@@ -123,6 +229,12 @@ if (!$unsentVersionRejected) {
 }
 
 ProposalService::send($proposalId, $adminId);
+$manualActionLead = LeadRepository::find($leadId);
+if ($manualActionLead === null || $manualActionLead['next_action'] !== 'اقدام دستی مهم'
+    || ($manualActionLead['next_action_source'] ?? null) !== 'manual'
+) {
+    throw new RuntimeException('صدور نسخه جدید نباید اقدام دستی فعلی را بازنویسی کند.');
+}
 Database::execute(
     'UPDATE proposal_versions SET valid_until = ? WHERE proposal_id = ? AND version_no = 2',
     ['2000-01-01 00:00:00', $proposalId]
@@ -145,9 +257,31 @@ ProposalService::accept($proposalId, $adminId);
 $acceptedProposal = ProposalRepository::find($proposalId);
 $acceptedLead = LeadRepository::find($leadId);
 if (($acceptedProposal['status'] ?? null) !== 'accepted'
+    || (int) ($acceptedProposal['accepted_version_id'] ?? 0) !== (int) $versions[0]['id']
     || (int) ($acceptedLead['stage'] ?? 0) !== Stages::READY_FOR_CONTRACT
 ) {
-    throw new RuntimeException('ثبت پذیرش پیشنهاد باید پرونده را به مرحله عقد قرارداد ببرد.');
+    throw new RuntimeException('ثبت پذیرش باید نسخه دقیق پیشنهاد را نگه دارد و پرونده را به عقد قرارداد ببرد.');
+}
+
+foreach (LeadService::START_CHECKS as $code => $_label) {
+    LeadService::setStartCheck($leadId, $code, true, $adminId);
+}
+$checkEventCount = (int) $pdo->query('SELECT COUNT(*) FROM project_start_check_events WHERE lead_id = ' . $leadId)->fetchColumn();
+if ($checkEventCount !== count(LeadService::START_CHECKS)) {
+    throw new RuntimeException('هر تغییر چک‌لیست باید در تاریخچه ممیزی ثبت شود.');
+}
+$earlyProjectRejected = false;
+try {
+    LeadService::startProject($leadId, ['project_started_at' => '2000-01-01T10:00'], $adminId);
+} catch (ValidationException) {
+    $earlyProjectRejected = true;
+}
+if (!$earlyProjectRejected) {
+    throw new RuntimeException('شروع پروژه پیش از پذیرش پیشنهاد و پیش‌پرداخت باید رد شود.');
+}
+LeadService::startProject($leadId, [], $adminId);
+if ((int) (LeadRepository::find($leadId)['stage'] ?? 0) !== Stages::CONVERTED) {
+    throw new RuntimeException('شروع پروژه پس از پذیرش و تکمیل چک‌لیست باید پرونده را تبدیل کند.');
 }
 
 try {
@@ -164,6 +298,39 @@ try {
 $admin = Database::one('SELECT is_active FROM users WHERE id = ?', [$adminId]);
 if ((int) ($admin['is_active'] ?? 0) !== 1) {
     throw new RuntimeException('آخرین مدیر فعال پس از تلاش غیرفعال‌سازی باید فعال بماند.');
+}
+
+$memberBefore = Database::one('SELECT session_version FROM users WHERE id = ?', [$memberId]);
+UserService::toggle($memberId, $adminId);
+UserService::toggle($memberId, $adminId);
+$memberAfter = Database::one('SELECT session_version FROM users WHERE id = ?', [$memberId]);
+if ((int) ($memberAfter['session_version'] ?? 0) !== (int) ($memberBefore['session_version'] ?? 0) + 2) {
+    throw new RuntimeException('غیرفعال‌سازی و فعال‌سازی کاربر باید نشست‌های قبلی را باطل کند.');
+}
+
+$_SERVER['REMOTE_ADDR'] = '198.51.100.77';
+for ($attempt = 0; $attempt < 5; $attempt++) {
+    [$status] = Auth::attempt('missing_test_user', 'wrong-password');
+    if ($status !== Auth::INVALID) {
+        throw new RuntimeException('پاسخ ورود برای نام کاربری ناموجود باید عمومی باشد.');
+    }
+}
+$limitedKey = hash('sha256', "account\0missing_test_user\0" . $_SERVER['REMOTE_ADDR']);
+if (!LoginRateLimitRepository::isBlocked($limitedKey)) {
+    throw new RuntimeException('محدودیت تلاش ورود باید پس از پنج تلاش فعال شود.');
+}
+[$blockedStatus] = Auth::attempt('missing_test_user', 'wrong-password');
+if ($blockedStatus !== Auth::INVALID) {
+    throw new RuntimeException('پیام وضعیت حساب مسدود نباید با پیام ورود نامعتبر تفاوت کند.');
+}
+
+CalendarRepository::add('2024-03-23', 'تعطیلی آزمون', 'CI', $adminId);
+if (WorkCalendar::isWorkingDay(Clock::fromUtc('2024-03-23 06:30:00'))) {
+    throw new RuntimeException('تعطیلی داخلی باید از محاسبه روز کاری حذف شود.');
+}
+CalendarRepository::remove('2024-03-23');
+if (!WorkCalendar::isWorkingDay(Clock::fromUtc('2024-03-23 06:30:00'))) {
+    throw new RuntimeException('حذف تعطیلی داخلی باید محاسبه روز کاری را به حالت قبل برگرداند.');
 }
 
 fwrite(STDOUT, "آزمون‌های یکپارچگی MySQL موفق بودند.\n");

@@ -19,18 +19,14 @@ final class AuthController extends Controller
         $username = mb_substr(trim(post('username')), 0, 50);
         $password = post('password');
 
-        [$status, $user] = ($password === '' || strlen($password) > 200)
-            ? [Auth::INVALID, null]
-            : Auth::attempt($username, $password);
+        [$status, $user] = Auth::attempt($username, $password);
 
         if ($status === Auth::OK && $user !== null) {
             Auth::login($user);
             redirect('/');
         }
 
-        Session::flash('error', $status === Auth::LOCKED
-            ? 'به‌دلیل تلاش‌های ناموفق متعدد، ورود این حساب ۱۵ دقیقه قفل است.'
-            : 'نام کاربری یا رمز عبور اشتباه است.');
+        Session::flash('error', 'نام کاربری یا رمز عبور اشتباه است.');
         redirect('/login');
     }
 

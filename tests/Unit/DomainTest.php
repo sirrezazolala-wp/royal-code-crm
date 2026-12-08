@@ -33,9 +33,18 @@ final class DomainTest extends TestCase
         $this->assertSame(count($codes), count(array_unique($codes)));
     }
 
-    public function testPaymentTextUsesPersianDigits(): void
+    public function testPaymentTextIncludesExactInstallmentAmounts(): void
     {
-        $this->assertSame('۷۰٪ / ۳۰٪', PackageCatalog::paymentText(PackageCatalog::find('basic')));
+        $basic = PackageCatalog::find('basic');
+        $this->assertSame(
+            '۷۰٪: ۲۰٬۳۰۰٬۰۰۰ تومان / ۳۰٪: ۸٬۷۰۰٬۰۰۰ تومان',
+            PackageCatalog::paymentText($basic)
+        );
+
+        foreach (PackageCatalog::all() as $package) {
+            $amounts = PackageCatalog::paymentAmounts($package);
+            $this->assertSame((int) $package['price_toman'], array_sum($amounts), $package['code'] . ': جمع اقساط دقیق نیست');
+        }
     }
 
     public function testMigrationSplitsStatementsAndDropsComments(): void
@@ -44,6 +53,19 @@ final class DomainTest extends TestCase
         $statements = Migrator::statements($sql);
         $this->assertSame(2, count($statements));
         $this->assertSame('CREATE TABLE a (x INT)', $statements[0]);
+    }
+
+    public function testProductionMigrationAddsOnlyNonDestructiveStatements(): void
+    {
+        $sql = (string) file_get_contents(ROOT_PATH . '/database/migrations/002_production_integrity.sql');
+        $statements = Migrator::statements($sql);
+        $this->assertSame(14, count($statements), 'تعداد دستورهای migration تولید تغییر کرده است');
+        foreach ($statements as $statement) {
+            $this->assertTrue(!preg_match('/\\bDROP\\s+(TABLE|COLUMN|DATABASE)\\b/i', $statement), 'Migration نباید داده یا ساختار موجود را حذف کند');
+        }
+        $this->assertTrue(str_contains($sql, 'ADD COLUMN session_version'));
+        $this->assertTrue(str_contains($sql, 'CREATE TABLE login_rate_limits'));
+        $this->assertTrue(str_contains($sql, 'CREATE TABLE company_holidays'));
     }
 
     public function testInitialSchemaDefinesSevenTables(): void

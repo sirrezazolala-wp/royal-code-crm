@@ -12,6 +12,9 @@ $cards = [
 <div class="page-head">
     <h1>داشبورد</h1>
 </div>
+<?php if (!$officialCalendarComplete): ?>
+    <div class="alert alert-warning">تقویم تعطیلات رسمی سال <?= fa($calendarYear) ?> هنوز توسط منبع معتبر تکمیل نشده است؛ موعدها فقط پنجشنبه و جمعه و تعطیلات ثبت‌شده داخلی را لحاظ می‌کنند.</div>
+<?php endif; ?>
 
 <div class="cards">
     <?php foreach ($cards as $card): ?>
@@ -30,7 +33,7 @@ $cards = [
         <ul class="list">
             <?php foreach ($recent as $item): ?>
                 <li>
-                    <a href="<?= e(url('/leads/' . $item['lead_id'])) ?>"><?= e($item['full_name']) ?></a>
+                    <a href="<?= e(url('/leads/' . $item['lead_id'])) ?>"><?= e($item['full_name'] ?? 'مشتری') ?></a>
                     <span class="badge"><?= e(interaction_type_label((string) $item['type'])) ?></span>
                     <?php if (!empty($item['result'])): ?>
                         <span><?= e($item['result']) ?></span>

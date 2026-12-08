@@ -74,6 +74,8 @@ final class LeadController extends Controller
             'overdue' => $overdue,
             'needs' => LeadRepository::needs($id) ?? [],
             'checks' => LeadRepository::checkCodes($id),
+            'checkEvents' => LeadRepository::checkEvents($id),
+            'consentEvents' => LeadRepository::consentEvents($id),
             'interactions' => InteractionRepository::forLead($id),
             'proposals' => ProposalRepository::forLead($id),
             'packages' => PackageCatalog::all(),
@@ -90,7 +92,7 @@ final class LeadController extends Controller
     public function update(int $id): void
     {
         try {
-            $duplicates = LeadService::update($id, $_POST);
+            $duplicates = LeadService::update($id, $_POST, $this->userId());
         } catch (ValidationException $e) {
             $this->form('edit', LeadService::requireLead($id), $_POST, $e->errors, []);
             return;
@@ -209,7 +211,11 @@ final class LeadController extends Controller
         foreach (['full_name', 'business_name', 'mobile', 'instagram_handle', 'website_url', 'source', 'preferred_channel', 'preferred_time'] as $key) {
             $form[$key] = (string) ($lead[$key] ?? '');
         }
-        $form['consent_contact'] = $lead['consent_contact'] === null ? '' : (string) $lead['consent_contact'];
+        $form['consent_status'] = (string) ($lead['consent_status'] ?? (($lead['consent_contact'] ?? null) === null
+            ? 'unknown'
+            : ((int) $lead['consent_contact'] === 1 ? 'granted' : 'denied')));
+        $form['consent_channel'] = (string) ($lead['consent_channel'] ?? '');
+        $form['consent_note'] = (string) ($lead['consent_note'] ?? '');
         $form['requested_at'] = Clock::toTehranInput($lead['requested_at']);
         $form['consultation_at'] = Clock::toTehranInput($lead['consultation_at']);
         $form['owner_id'] = (string) ($lead['owner_id'] ?? '');

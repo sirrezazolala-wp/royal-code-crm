@@ -52,16 +52,19 @@ final class UserRepository
     public static function setActive(int $id, bool $active): void
     {
         Database::execute(
-            'UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?',
+            'UPDATE users SET is_active = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?',
             [$active ? 1 : 0, Clock::nowUtc(), $id]
         );
     }
 
-    public static function recordFailure(int $id, int $failures, ?string $lockedUntil): void
+    public static function recordFailure(int $id): void
     {
         Database::execute(
-            'UPDATE users SET failed_login_count = ?, locked_until = ? WHERE id = ?',
-            [$failures, $lockedUntil, $id]
+            'UPDATE users SET'
+            . ' locked_until = IF(failed_login_count + 1 >= 5, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE), locked_until),'
+            . ' failed_login_count = IF(failed_login_count + 1 >= 5, 0, failed_login_count + 1)'
+            . ' WHERE id = ?',
+            [$id]
         );
     }
 
@@ -73,11 +76,11 @@ final class UserRepository
         );
     }
 
-    public static function updatePasswordHash(int $id, string $hash): void
+    public static function updatePasswordHash(int $id, string $hash, bool $revokeSessions = true): void
     {
         Database::execute(
-            'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
-            [$hash, Clock::nowUtc(), $id]
+            'UPDATE users SET password_hash = ?, session_version = session_version + ?, updated_at = ? WHERE id = ?',
+            [$hash, $revokeSessions ? 1 : 0, Clock::nowUtc(), $id]
         );
     }
 

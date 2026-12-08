@@ -2,13 +2,13 @@
     <p>برنامه آماده استفاده است.</p>
 <?php else: ?>
     <p>
-        این برنامه قبلاً نصب شده است. برای نصب دوباره، پایگاه داده تازه بسازید و فایل
-        <code>config/installed.lock</code> را پاک کنید.
+        این برنامه قبلاً نصب شده است. نصب دوباره فقط با پایگاه داده خالی و پس از تهیه نسخه پشتیبان انجام شود.
+        قفل <code>config/installed.lock</code> را روی پایگاه داده دارای اطلاعات پاک نکنید.
     </p>
 <?php endif; ?>
 <div class="alert alert-warning">
-    <strong>فایل <code>public/install.php</code> را از هاست پاک کنید.</strong>
-    تا وقتی این فایل هست، آدرسش برای همه باز است؛ هرچند نصب دوباره از آن ممکن نیست.
+    <strong>فایل‌های <code>public/install.php</code> و <code>install.php</code> ریشه را از هاست پاک کنید.</strong>
+    قفل نصب را نگه دارید؛ هرگز آن را روی پایگاه داده دارای اطلاعات پاک نکنید.
 </div>
 <?php if (PHP_SAPI === 'cli-server' && !str_ends_with((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/index.php')): ?>
     <div class="alert alert-warning">

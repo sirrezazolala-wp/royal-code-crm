@@ -44,6 +44,7 @@ final class SalesRules
             Stages::CONSULTATION => [
                 'action' => 'برگزاری جلسه مشاوره',
                 'due' => isset($lead['consultation_at']) ? (string) $lead['consultation_at'] : null,
+                'external' => false,
             ],
             Stages::NEEDS_INFO => self::contactAction(
                 $lead,
@@ -64,8 +65,8 @@ final class SalesRules
                 $now,
                 self::utc(WorkCalendar::nextOpening($now))
             ),
-            Stages::AWAITING_PREPAYMENT => ['action' => 'منتظر پیش‌پرداخت مشتری', 'due' => null],
-            Stages::AWAITING_PROJECT_INFO => ['action' => 'منتظر اطلاعات شروع پروژه از مشتری', 'due' => null],
+            Stages::AWAITING_PREPAYMENT => ['action' => 'منتظر پیش‌پرداخت مشتری', 'due' => null, 'external' => false],
+            Stages::AWAITING_PROJECT_INFO => ['action' => 'منتظر اطلاعات شروع پروژه از مشتری', 'due' => null, 'external' => false],
             default => null,
         };
     }
@@ -87,6 +88,7 @@ final class SalesRules
         $decision = [
             'action' => 'تصمیم درباره ادامه پرونده (بایگانی یا غیرفعال)',
             'due' => self::utc(WorkCalendar::addWorkingDays($now, 1)),
+            'external' => false,
         ];
 
         if ($type === 'call' && $outcome === 'no_answer') {
@@ -118,6 +120,9 @@ final class SalesRules
     /** @param array<string, mixed> $lead */
     public static function hasConsent(array $lead): bool
     {
+        if (array_key_exists('consent_status', $lead)) {
+            return $lead['consent_status'] === 'granted';
+        }
         return isset($lead['consent_contact']) && (int) $lead['consent_contact'] === 1;
     }
 
@@ -131,9 +136,10 @@ final class SalesRules
             return [
                 'action' => 'ثبت رضایت مشتری برای پیگیری',
                 'due' => self::utc(WorkCalendar::nextOpening($now)),
+                'external' => false,
             ];
         }
-        return ['action' => $action, 'due' => self::utc(WorkCalendar::addWorkingDays($now, $workingDays))];
+        return ['action' => $action, 'due' => self::utc(WorkCalendar::addWorkingDays($now, $workingDays)), 'external' => true];
     }
 
     /**
@@ -152,9 +158,10 @@ final class SalesRules
             return [
                 'action' => 'بررسی و ثبت رضایت مشتری پیش از تماس یا پیام',
                 'due' => self::utc(WorkCalendar::nextOpening($now)),
+                'external' => false,
             ];
         }
-        return ['action' => $action, 'due' => $due];
+        return ['action' => $action, 'due' => $due, 'external' => true];
     }
 
     private static function utc(DateTimeImmutable $time): string

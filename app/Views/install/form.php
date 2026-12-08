@@ -17,6 +17,11 @@
 <form method="post" class="stack">
     <?= ins_csrf_field() ?>
 
+    <label>کلید یک‌بارمصرف نصب
+        <input type="password" name="install_key" required autocomplete="off" dir="ltr">
+        <?= ins_error($errors, 'install_key') ?>
+    </label>
+
     <h2>اطلاعات پایگاه داده</h2>
     <p class="muted">
         از سی‌پنل، بخش MySQL® Databases. نام پایگاه داده و کاربر معمولاً پیشوند نام حساب را دارند.
@@ -90,6 +95,5 @@
     <?= ins_error($errors, 'form') ?>
 </form>
 <p class="muted">
-    پس از پایان، فایل <code>public/install.php</code> را پاک کنید.
-    تا وقتی برنامه نصب نشده، آدرس این فایل برای همه باز است؛ درست مثل نصب وردپرس.
+    کلید نصب پس از نصب موفق حذف می‌شود. پس از پایان، فایل <code>public/install.php</code> را هم پاک کنید.
 </p>

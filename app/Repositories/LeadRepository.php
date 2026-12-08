@@ -26,8 +26,9 @@ final class LeadRepository
     /** ستون‌هایی که از طریق update تغییر می‌کنند. */
     private const EDITABLE = [
         'full_name', 'business_name', 'mobile', 'instagram_handle', 'instagram_url', 'website_url',
-        'source', 'preferred_channel', 'preferred_time', 'consent_contact', 'requested_at', 'owner_id',
-        'stage', 'stage_changed_at', 'next_action', 'next_action_due_at', 'consultation_at',
+        'source', 'preferred_channel', 'preferred_time', 'consent_contact', 'consent_status', 'consent_channel',
+        'consent_note', 'consent_recorded_at', 'consent_recorded_by', 'requested_at', 'owner_id',
+        'stage', 'stage_changed_at', 'next_action', 'next_action_due_at', 'next_action_source', 'next_action_external', 'consultation_at',
         'project_started_at', 'archived_at',
     ];
 
@@ -147,11 +148,14 @@ final class LeadRepository
     }
 
     /** @return list<array<string, mixed>> */
-    public static function findDuplicates(string $mobile, ?string $handle, ?int $exceptId = null): array
+    public static function findDuplicates(?string $mobile, ?string $handle, ?int $exceptId = null): array
     {
+        if ($mobile === null && $handle === null) {
+            return [];
+        }
         $sql = 'SELECT id, full_name, business_name, mobile, instagram_handle, archived_at FROM leads'
-            . ' WHERE (mobile = ? OR (? IS NOT NULL AND instagram_handle = ?))';
-        $params = [$mobile, $handle, $handle];
+            . ' WHERE ((? IS NOT NULL AND mobile = ?) OR (? IS NOT NULL AND instagram_handle = ?))';
+        $params = [$mobile, $mobile, $handle, $handle];
         if ($exceptId !== null) {
             $sql .= ' AND id <> ?';
             $params[] = $exceptId;
@@ -205,6 +209,65 @@ final class LeadRepository
             'DELETE FROM project_start_checks WHERE lead_id = ? AND check_code = ?',
             [$leadId, $code]
         );
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function check(int $leadId, string $code): ?array
+    {
+        return Database::one(
+            'SELECT confirmed_by, confirmed_at FROM project_start_checks WHERE lead_id = ? AND check_code = ?',
+            [$leadId, $code]
+        );
+    }
+
+    public static function recordCheckEvent(int $leadId, string $code, bool $confirmed, int $userId, string $at, ?string $note = null): void
+    {
+        Database::insertRow('project_start_check_events', [
+            'lead_id' => $leadId,
+            'check_code' => $code,
+            'is_confirmed' => $confirmed ? 1 : 0,
+            'actor_id' => $userId,
+            'note' => $note,
+            'occurred_at' => $at,
+        ]);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function checkEvents(int $leadId): array
+    {
+        return Database::select(
+            'SELECT e.*, u.display_name AS actor_name FROM project_start_check_events e'
+            . ' LEFT JOIN users u ON u.id = e.actor_id WHERE e.lead_id = ? ORDER BY e.occurred_at DESC, e.id DESC',
+            [$leadId]
+        );
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function consentEvents(int $leadId): array
+    {
+        return Database::select(
+            'SELECT e.*, u.display_name AS actor_name FROM lead_consent_events e'
+            . ' LEFT JOIN users u ON u.id = e.recorded_by WHERE e.lead_id = ? ORDER BY e.recorded_at DESC, e.id DESC',
+            [$leadId]
+        );
+    }
+
+    public static function recordConsentEvent(
+        int $leadId,
+        string $status,
+        ?string $channel,
+        ?string $note,
+        int $userId,
+        string $at
+    ): void {
+        Database::insertRow('lead_consent_events', [
+            'lead_id' => $leadId,
+            'consent_status' => $status,
+            'consent_channel' => $channel,
+            'note' => $note,
+            'recorded_by' => $userId,
+            'recorded_at' => $at,
+        ]);
     }
 
     /** @return array<string, int> */

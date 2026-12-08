@@ -38,7 +38,10 @@ final class ProposalRepository
     public static function acceptedForLead(int $leadId): ?array
     {
         return Database::one(
-            "SELECT * FROM proposals WHERE lead_id = ? AND status = 'accepted' ORDER BY id DESC LIMIT 1",
+            "SELECT p.*, v.proposal_id AS accepted_version_proposal_id, v.issued_at AS accepted_version_issued_at"
+            . ' FROM proposals p LEFT JOIN proposal_versions v'
+            . ' ON v.id = p.accepted_version_id AND v.proposal_id = p.id'
+            . " WHERE p.lead_id = ? AND p.status = 'accepted' ORDER BY p.id DESC LIMIT 1",
             [$leadId]
         );
     }
@@ -55,11 +58,11 @@ final class ProposalRepository
         ]);
     }
 
-    public static function setStatus(int $id, string $status, ?string $decidedAt): void
+    public static function setStatus(int $id, string $status, ?string $decidedAt, ?int $acceptedVersionId = null): void
     {
         Database::execute(
-            'UPDATE proposals SET status = ?, decided_at = ?, updated_at = ? WHERE id = ?',
-            [$status, $decidedAt, Clock::nowUtc(), $id]
+            'UPDATE proposals SET status = ?, decided_at = ?, accepted_version_id = ?, updated_at = ? WHERE id = ?',
+            [$status, $decidedAt, $acceptedVersionId, Clock::nowUtc(), $id]
         );
     }
 

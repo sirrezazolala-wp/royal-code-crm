@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use RoyalCrm\Controllers\AuthController;
+use RoyalCrm\Controllers\CalendarController;
 use RoyalCrm\Controllers\DashboardController;
 use RoyalCrm\Controllers\ExportController;
 use RoyalCrm\Controllers\LeadController;
@@ -46,6 +47,10 @@ $router->post('/proposals/{id}/send', [ProposalController::class, 'send']);
 $router->post('/proposals/{id}/accept', [ProposalController::class, 'accept']);
 $router->post('/proposals/{id}/reject', [ProposalController::class, 'reject']);
 $router->get('/proposals/{id}/print', [ProposalController::class, 'print']);
+
+$router->get('/calendar', [CalendarController::class, 'index'], 'admin');
+$router->post('/calendar', [CalendarController::class, 'store'], 'admin');
+$router->post('/calendar/delete', [CalendarController::class, 'delete'], 'admin');
 
 $router->get('/users', [UserController::class, 'index'], 'admin');
 $router->post('/users', [UserController::class, 'store'], 'admin');

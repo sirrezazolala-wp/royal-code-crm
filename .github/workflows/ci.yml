@@ -7,9 +7,17 @@ on:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - image: mysql:8.0
+            name: MySQL 8.0
+          - image: mariadb:10.11
+            name: MariaDB 10.11
     services:
       mysql:
-        image: mysql:8.0
+        image: ${{ matrix.database.image }}
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: royal_crm_ci
@@ -34,7 +42,7 @@ jobs:
       - name: Unit tests
         run: php tests/run.php
 
-      - name: MySQL integration tests
+      - name: ${{ matrix.database.name }} integration tests
         env:
           CRM_TEST_DB_HOST: 127.0.0.1
           CRM_TEST_DB_PORT: 3306

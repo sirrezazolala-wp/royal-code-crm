@@ -12,7 +12,10 @@ $canStartProject = $canEdit && in_array($stage, [Stages::READY_FOR_CONTRACT, Sta
 $stageOptions = array_diff_key(Stages::LABELS, array_flip([Stages::CONVERTED, Stages::PROPOSAL_SENT, $stage]));
 $base = '/leads/' . $lead['id'];
 
-$consentText = $lead['consent_contact'] === null ? 'نامعلوم' : ((int) $lead['consent_contact'] === 1 ? 'بله' : 'خیر');
+$consentStatus = (string) ($lead['consent_status'] ?? (($lead['consent_contact'] ?? null) === null
+    ? 'unknown'
+    : ((int) $lead['consent_contact'] === 1 ? 'granted' : 'denied')));
+$consentText = LeadService::CONSENT_STATUSES[$consentStatus] ?? 'نامعلوم';
 $channelText = $lead['preferred_channel'] !== null ? (LeadService::CHANNELS[$lead['preferred_channel']] ?? '') : '';
 
 $needFields = [
@@ -36,9 +39,9 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
 ?>
 <div class="page-head">
     <div>
-        <h1><?= e($lead['full_name']) ?></h1>
+        <h1><?= e($lead['full_name'] ?? $lead['instagram_handle'] ?? 'مشتری') ?></h1>
         <p class="muted">
-            <?= e($lead['business_name'] ?? '—') ?> · <span dir="ltr"><?= fa($lead['mobile']) ?></span>
+            <?= e($lead['business_name'] ?? '—') ?> · <span dir="ltr"><?= $lead['mobile'] === null ? '—' : fa($lead['mobile']) ?></span>
             · <span class="badge"><?= e(Stages::label($stage)) ?></span>
             <?= $isArchived ? '<span class="badge badge-muted">بایگانی‌شده</span>' : '' ?>
         </p>
@@ -68,6 +71,7 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
         <p class="muted">اقدام بعدی تعریف نشده است.</p>
     <?php endif; ?>
     <p class="muted">مسئول: <?= e($lead['owner_name'] ?? '—') ?> · آخرین تغییر وضعیت: <?= fmt_datetime($lead['stage_changed_at']) ?></p>
+    <?php if (!empty($lead['next_action_external'])): ?><p class="muted">این اقدام بیرونی نیازمند رضایت مشتری است.</p><?php endif; ?>
 </section>
 
 <section class="card">
@@ -93,7 +97,7 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
         <dt>منبع جذب</dt><dd><?= e($lead['source'] ?? '—') ?></dd>
         <dt>روش ارتباط ترجیحی</dt><dd><?= e($channelText !== '' ? $channelText : '—') ?></dd>
         <dt>زمان مناسب ارتباط</dt><dd><?= e($lead['preferred_time'] ?? '—') ?></dd>
-        <dt>رضایت برای تماس</dt><dd><?= $consentText ?></dd>
+        <dt>رضایت برای تماس</dt><dd><?= e($consentText) ?><?php if ($lead['consent_channel'] !== null): ?> · <?= e(LeadService::CHANNELS[$lead['consent_channel']] ?? '') ?><?php endif; ?><?php if ($lead['consent_recorded_at'] !== null): ?> · <?= fmt_datetime($lead['consent_recorded_at']) ?><?php endif; ?></dd>
         <dt>تاریخ ثبت درخواست</dt><dd><?= fmt_datetime($lead['requested_at']) ?></dd>
         <dt>زمان جلسه مشاوره</dt><dd><?= fmt_datetime($lead['consultation_at']) ?></dd>
         <dt>تاریخ شروع پروژه</dt><dd><?= fmt_datetime($lead['project_started_at']) ?></dd>
@@ -115,6 +119,9 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
             </label>
             <label>اقدام بعدی (خالی یعنی پیشنهاد سیستم)
                 <input name="next_action" maxlength="255">
+            </label>
+            <label><span>نوع اقدام دستی</span>
+                <span><input type="checkbox" name="next_action_external" value="1"> این اقدام مستلزم تماس یا پیام به مشتری است</span>
             </label>
             <label>موعد اقدام بعدی (ساعت ایران)
                 <input type="datetime-local" name="next_action_due_at" dir="ltr">
@@ -159,6 +166,15 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
                 </li>
             <?php endforeach; ?>
         </ul>
+        <?php if ($checkEvents !== []): ?>
+            <details><summary>تاریخچه ممیزی چک‌لیست</summary>
+                <ul class="list">
+                    <?php foreach ($checkEvents as $event): ?>
+                        <li><?= e(LeadService::START_CHECKS[$event['check_code']] ?? $event['check_code']) ?> — <?= (int) $event['is_confirmed'] === 1 ? 'تأیید شد' : 'تأیید لغو شد' ?> · <?= e($event['actor_name'] ?? 'کاربر حذف‌شده') ?> · <?= fmt_datetime($event['occurred_at']) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </details>
+        <?php endif; ?>
         <form method="post" action="<?= e(url($base . '/start-project')) ?>" class="form-grid">
             <?= csrf_field() ?>
             <label>تاریخ واقعی شروع پروژه (ساعت ایران، خالی یعنی همین الان)
@@ -228,6 +244,17 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
     <p class="muted">اطلاعات نامعلوم خالی بماند؛ سامانه مقدار ساختگی ذخیره نمی‌کند.</p>
 </section>
 
+<?php if ($consentEvents !== []): ?>
+    <section class="card">
+        <h2>تاریخچه رضایت</h2>
+        <ul class="list">
+            <?php foreach ($consentEvents as $event): ?>
+                <li><?= e(LeadService::CONSENT_STATUSES[$event['consent_status']] ?? $event['consent_status']) ?><?php if ($event['consent_channel'] !== null): ?> · <?= e(LeadService::CHANNELS[$event['consent_channel']] ?? '') ?><?php endif; ?> · <?= e($event['actor_name'] ?? 'کاربر حذف‌شده') ?> · <?= fmt_datetime($event['recorded_at']) ?><?php if ($event['note'] !== null): ?><div class="muted"><?= nl2br(e($event['note'])) ?></div><?php endif; ?></li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
+<?php endif; ?>
+
 <section class="card" id="interactions">
     <h2>ثبت تعامل</h2>
     <?php if ($canEdit): ?>
@@ -272,6 +299,9 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
             <label>اقدام بعدی (خالی یعنی پیشنهاد سیستم)
                 <input name="next_action" maxlength="255">
             </label>
+            <label><span>نوع اقدام دستی</span>
+                <span><input type="checkbox" name="next_action_external" value="1"> این اقدام مستلزم تماس یا پیام به مشتری است</span>
+            </label>
             <label>موعد اقدام بعدی (ساعت ایران)
                 <input type="datetime-local" name="next_action_due_at" dir="ltr">
             </label>
@@ -299,6 +329,9 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
                         <?php endif; ?>
                         <?php if (!empty($item['channel'])): ?>
                             <span class="muted"><?= e(LeadService::CHANNELS[$item['channel']] ?? '') ?></span>
+                        <?php endif; ?>
+                        <?php if (!empty($item['proposal_version_no'])): ?>
+                            <span class="badge badge-muted">نسخه پیشنهاد <?= fa($item['proposal_version_no']) ?> · تلاش <?= fa($item['proposal_attempt']) ?></span>
                         <?php endif; ?>
                     </div>
                     <div class="muted"><?= fmt_datetime((string) $item['occurred_at']) ?> · <?= e($item['user_name'] ?? 'سیستم') ?></div>

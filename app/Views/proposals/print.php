@@ -13,9 +13,9 @@
     <?php endif; ?>
 
     <dl class="details">
-        <dt>مشتری</dt><dd><?= e($version['customer_name']) ?></dd>
+        <dt>مشتری</dt><dd><?= e($version['customer_name'] ?? '—') ?></dd>
         <dt>نام کسب‌وکار</dt><dd><?= e($version['business_name'] ?? '—') ?></dd>
-        <dt>شماره موبایل</dt><dd dir="ltr"><?= fa($version['mobile']) ?></dd>
+        <dt>شماره موبایل</dt><dd dir="ltr"><?= $version['mobile'] === null ? '—' : fa($version['mobile']) ?></dd>
         <dt>تاریخ صدور</dt><dd><?= $version['issued_at'] === null ? '—' : fmt_date((string) $version['issued_at']) ?></dd>
         <dt>تاریخ انقضا</dt>
         <dd>

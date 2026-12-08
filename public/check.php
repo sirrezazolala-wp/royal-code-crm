@@ -11,6 +11,17 @@ declare(strict_types=1);
 
 define('ROOT_PATH', dirname(__DIR__));
 
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: same-origin');
+header('Cache-Control: no-store, private');
+header('X-Robots-Tag: noindex, nofollow');
+
+if (is_file(ROOT_PATH . '/config/config.php') || is_file(ROOT_PATH . '/config/installed.lock')) {
+    http_response_code(404);
+    exit;
+}
+
 ini_set('display_errors', '0');
 ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
@@ -28,11 +39,6 @@ if (version_compare(PHP_VERSION, '8.2.0', '<')) {
     exit;
 }
 
-if (is_file(ROOT_PATH . '/config/installed.lock')) {
-    http_response_code(404);
-    exit('برنامه نصب شده است.');
-}
-
 if (!is_file(ROOT_PATH . '/app/autoload.php')) {
     http_response_code(500);
     exit('فایل app/autoload.php نیست؛ نسخه جدید ناقص آپلود شده است.');
@@ -40,26 +46,7 @@ if (!is_file(ROOT_PATH . '/app/autoload.php')) {
 
 require_once ROOT_PATH . '/app/autoload.php';
 
-$configPath = ROOT_PATH . '/config/config.php';
-if (is_file($configPath)) {
-    $config = \RoyalCrm\Support\ConfigFile::read($configPath);
-    $db = is_array($config) && is_array($config['db'] ?? null) ? $config['db'] : null;
-    if ($db !== null) {
-        try {
-            $pdo = \RoyalCrm\Core\Database::connect($db);
-            if (\RoyalCrm\Core\Installer::usersCount($pdo) > 0) {
-                http_response_code(404);
-                exit('برنامه نصب شده است.');
-            }
-        } catch (Throwable $e) {
-            // ابزار بررسی در دسترس می‌ماند تا خطای واقعی نصب تشخیص‌پذیر باشد.
-        }
-    }
-}
-
 header('Content-Type: text/html; charset=utf-8');
-header('X-Robots-Tag: noindex, nofollow');
-header('Cache-Control: no-store');
 
 function chk($value): string
 {
@@ -85,6 +72,7 @@ $files = [
     'public/index.php',
     'public/install.php',
     'database/migrations/001_initial_schema.sql',
+    'database/migrations/002_production_integrity.sql',
 ];
 $missing = [];
 foreach ($files as $file) {
@@ -103,12 +91,13 @@ $version = is_file($versionFile) ? trim((string) file_get_contents($versionFile)
 $row('نسخه فایل‌ها', $version !== '', $version === '' ? 'فایل VERSION نیست' : $version);
 
 $row('نسخه PHP', version_compare(PHP_VERSION, '8.2.0', '>='), PHP_VERSION);
+$installKeyPath = \RoyalCrm\Core\Installer::installKeyPath(ROOT_PATH);
+$hasInstallKey = is_file($installKeyPath) && !is_link($installKeyPath)
+    && \RoyalCrm\Core\Installer::isValidInstallKey((string) @file_get_contents($installKeyPath));
+$row('کلید یک‌بارمصرف نصب', $hasInstallKey, $hasInstallKey ? 'آماده' : 'باید در config/install.key ساخته شود');
 
 $autoBase = \RoyalCrm\Core\Installer::basePathFromScript((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
-$urlScheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-$urlHost = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-$row('آدرس نصب', true, $urlScheme . '://' . $urlHost . $autoBase . '/install.php');
-$row('آدرس برنامه بعد از نصب', true, $urlScheme . '://' . $urlHost . $autoBase . '/');
+$row('مسیر پایه خودکار', true, $autoBase === '' ? '/' : $autoBase);
 $row(
     'قفل نصب',
     is_file(ROOT_PATH . '/config/installed.lock'),
@@ -119,7 +108,7 @@ $row('افزونه mbstring', extension_loaded('mbstring'), extension_loaded('mb
 $row('افزونه session', extension_loaded('session'), extension_loaded('session') ? 'فعال' : 'خاموش');
 $row('افزونه zip', class_exists(ZipArchive::class), class_exists(ZipArchive::class) ? 'فعال' : 'خاموش (به‌روزرسانی از پنل لازم دارد)');
 $row('تابع curl', function_exists('curl_init'), function_exists('curl_init') ? 'فعال' : 'خاموش (دانلود به‌روزرسانی)');
-$row('پوشه config', is_dir(ROOT_PATH . '/config'), ROOT_PATH . '/config');
+$row('پوشه config', is_dir(ROOT_PATH . '/config'), is_dir(ROOT_PATH . '/config') ? 'موجود' : 'وجود ندارد');
 $row(
     'دسترسی نوشتن config',
     is_dir(ROOT_PATH . '/config') && is_writable(ROOT_PATH . '/config'),
@@ -132,47 +121,6 @@ $row(
 );
 $row('سرور داخلی PHP', PHP_SAPI === 'cli-server', PHP_SAPI);
 
-$configPath = ROOT_PATH . '/config/config.php';
-if (!is_file($configPath)) {
-    $row('فایل config/config.php', false, 'ساخته نشده؛ هنوز نصب نشده است');
-} else {
-    try {
-        $config = include $configPath;
-        $row('خواندن config/config.php', is_array($config), is_array($config) ? 'درست' : 'آرایه نیست');
-    } catch (Throwable $e) {
-        $config = null;
-        $row('خواندن config/config.php', false, 'فایل تنظیمات خوانده نشد؛ ساختار و دسترسی آن را بررسی کنید.');
-    }
-
-    $db = is_array($config) && is_array($config['db'] ?? null) ? $config['db'] : null;
-    if ($db !== null) {
-        try {
-            $dsn = sprintf(
-                'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-                (string) $db['host'],
-                (int) $db['port'],
-                (string) $db['name']
-            );
-            $pdo = new PDO($dsn, (string) $db['user'], (string) $db['password'], [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            ]);
-            $row('اتصال به پایگاه داده', true, 'برقرار شد');
-
-            try {
-                $users = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
-                $row('جدول users', true, 'تعداد کاربر: ' . $users);
-            } catch (Throwable $e) {
-                $row('جدول users', false, 'ساخته نشده؛ صفحه نصب باید آن را بسازد');
-            }
-        } catch (Throwable $e) {
-            $row(
-                'اتصال به پایگاه داده',
-                false,
-                'برقرار نشد (کد ' . $e->getCode() . '). نام کامل پایگاه داده، کاربر و رمز را بررسی کنید.'
-            );
-        }
-    }
-}
 
 ?><!DOCTYPE html>
 <html lang="fa" dir="rtl">

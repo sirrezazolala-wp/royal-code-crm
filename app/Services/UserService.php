@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RoyalCrm\Services;
 
 use RoyalCrm\Core\Auth;
+use RoyalCrm\Core\Session;
 use RoyalCrm\Core\Database;
 use RoyalCrm\Repositories\UserRepository;
 use RoyalCrm\Support\NotFoundException;
@@ -83,6 +84,8 @@ final class UserService
         $v->check();
 
         UserRepository::updatePasswordHash($userId, Auth::hashPassword($new));
+        $updatedUser = UserRepository::findById($userId);
+        Session::set('session_version', (int) ($updatedUser['session_version'] ?? 0));
     }
 
     private static function checkPassword(Validator $v, string $password, string $field): void

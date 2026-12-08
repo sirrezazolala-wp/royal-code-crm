@@ -8,6 +8,10 @@ final class Session
 {
     public static function start(): void
     {
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: DENY');
+        header('Referrer-Policy: same-origin');
+        header('Cache-Control: no-store, private');
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }

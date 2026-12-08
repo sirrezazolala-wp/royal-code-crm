@@ -17,7 +17,7 @@ final class Auth
     public const LOCKED = 'locked';
 
     private const MAX_FAILURES = 5;
-    private const LOCK_MINUTES = 15;
+    private const MAX_IP_FAILURES = 30;
 
     /** @var array<string, mixed>|null */
     private static ?array $current = null;
@@ -28,34 +28,53 @@ final class Auth
      */
     public static function attempt(string $username, string $password): array
     {
-        $user = UserRepository::findByUsername($username);
-        if ($user === null || (int) $user['is_active'] !== 1) {
-            // زمان پاسخ برای کاربر ناموجود و رمز اشتباه تقریباً یکسان می‌ماند.
+        $address = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+        $address = filter_var($address, FILTER_VALIDATE_IP) !== false ? $address : 'unknown';
+        $ipKey = hash('sha256', "ip\0" . $address);
+        $accountKey = hash('sha256', "account\0" . strtolower($username) . "\0" . $address);
+
+        if ($password === '' || strlen($password) > 200) {
+            password_verify($password, self::dummyHash());
+            self::recordFailure($ipKey, $accountKey);
+            return [self::INVALID, null];
+        }
+        if (LoginRateLimitRepository::isBlocked($ipKey) || LoginRateLimitRepository::isBlocked($accountKey)) {
             password_verify($password, self::dummyHash());
             return [self::INVALID, null];
         }
 
+        $user = UserRepository::findByUsername($username);
+        if ($user === null || (int) $user['is_active'] !== 1) {
+            password_verify($password, self::dummyHash());
+            self::recordFailure($ipKey, $accountKey);
+            return [self::INVALID, null];
+        }
+
         if ($user['locked_until'] !== null && Clock::fromUtc((string) $user['locked_until']) > Clock::now()) {
-            return [self::LOCKED, null];
+            password_verify($password, self::dummyHash());
+            self::recordFailure($ipKey, $accountKey);
+            return [self::INVALID, null];
         }
 
         if (!password_verify($password, (string) $user['password_hash'])) {
-            $failures = (int) $user['failed_login_count'] + 1;
-            $lockedUntil = null;
-            if ($failures >= self::MAX_FAILURES) {
-                $lockedUntil = Clock::toUtc(Clock::now()->modify('+' . self::LOCK_MINUTES . ' minutes'));
-                $failures = 0;
-            }
-            UserRepository::recordFailure((int) $user['id'], $failures, $lockedUntil);
-            return [$lockedUntil === null ? self::INVALID : self::LOCKED, null];
+            UserRepository::recordFailure((int) $user['id']);
+            self::recordFailure($ipKey, $accountKey);
+            return [self::INVALID, null];
         }
 
         if (password_needs_rehash((string) $user['password_hash'], self::algorithm())) {
-            UserRepository::updatePasswordHash((int) $user['id'], self::hashPassword($password));
+            UserRepository::updatePasswordHash((int) $user['id'], self::hashPassword($password), false);
         }
         UserRepository::recordSuccess((int) $user['id']);
+        LoginRateLimitRepository::clear($accountKey);
 
         return [self::OK, $user];
+    }
+
+    private static function recordFailure(string $ipKey, string $accountKey): void
+    {
+        LoginRateLimitRepository::recordFailure($ipKey, self::MAX_IP_FAILURES);
+        LoginRateLimitRepository::recordFailure($accountKey, self::MAX_FAILURES);
     }
 
     /** @param array<string, mixed> $user */
@@ -64,6 +83,7 @@ final class Auth
         Session::regenerate();
         Csrf::rotate();
         Session::set('user_id', (int) $user['id']);
+        Session::set('session_version', (int) ($user['session_version'] ?? 0));
         self::$current = null;
         self::$loaded = false;
     }
@@ -82,8 +102,14 @@ final class Auth
             self::$loaded = true;
             $id = Session::get('user_id');
             $user = is_int($id) ? UserRepository::findById($id) : null;
-            if ($user === null || (int) $user['is_active'] !== 1) {
+            $sessionVersion = Session::get('session_version');
+            if ($user === null
+                || (int) $user['is_active'] !== 1
+                || !is_int($sessionVersion)
+                || $sessionVersion !== (int) ($user['session_version'] ?? 0)
+            ) {
                 Session::forget('user_id');
+                Session::forget('session_version');
                 $user = null;
             }
             self::$current = $user;

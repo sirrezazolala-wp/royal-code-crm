@@ -31,6 +31,13 @@ final class LeadService
         'in_person' => 'حضوری',
     ];
 
+    public const CONSENT_STATUSES = [
+        'unknown' => 'نامعلوم',
+        'granted' => 'داده شده',
+        'denied' => 'رد شده',
+        'revoked' => 'پس گرفته شده',
+    ];
+
     public const INTERACTION_TYPES = [
         'call' => 'تماس تلفنی',
         'message' => 'پیام متنی',
@@ -100,22 +107,37 @@ final class LeadService
     public static function parseBasics(array $in): array
     {
         $v = new Validator();
+        [$handle, $instagramUrl] = $v->instagram('instagram_handle', $in['instagram_handle'] ?? null);
+        $legacyConsent = $v->consent($in['consent_contact'] ?? null);
+        $legacyStatus = $legacyConsent === 1 ? 'granted' : ($legacyConsent === 0 ? 'denied' : 'unknown');
+        $consentStatus = $v->enum(
+            'consent_status',
+            $in['consent_status'] ?? $legacyStatus,
+            array_keys(self::CONSENT_STATUSES)
+        ) ?? 'unknown';
+        $mobile = $v->mobile('mobile', $in['mobile'] ?? null, false);
+        if ($mobile === null && $handle === null) {
+            $v->fail('mobile', 'شماره موبایل یا پیج اینستاگرام را وارد کنید.');
+        }
+
         $data = [
             'full_name' => $v->line('full_name', $in['full_name'] ?? null, 120, true),
             'business_name' => $v->line('business_name', $in['business_name'] ?? null, 160),
-            'mobile' => $v->mobile('mobile', $in['mobile'] ?? null),
+            'mobile' => $mobile,
             'website_url' => $v->url('website_url', $in['website_url'] ?? null),
             'source' => $v->line('source', $in['source'] ?? null, 80),
             'preferred_channel' => $v->enum('preferred_channel', $in['preferred_channel'] ?? null, array_keys(self::CHANNELS)),
             'preferred_time' => $v->line('preferred_time', $in['preferred_time'] ?? null, 120),
-            'consent_contact' => $v->consent($in['consent_contact'] ?? null),
+            'consent_status' => $consentStatus,
+            'consent_contact' => $consentStatus === 'granted' ? 1 : ($consentStatus === 'unknown' ? null : 0),
+            'consent_channel' => $v->enum('consent_channel', $in['consent_channel'] ?? null, array_keys(self::CHANNELS)),
+            'consent_note' => $v->multiline('consent_note', $in['consent_note'] ?? null, 1000),
             'requested_at' => $v->datetime('requested_at', $in['requested_at'] ?? null),
             'consultation_at' => $v->datetime('consultation_at', $in['consultation_at'] ?? null),
             'owner_id' => $v->int('owner_id', $in['owner_id'] ?? null, 1),
+            'instagram_handle' => $handle,
+            'instagram_url' => $instagramUrl,
         ];
-        [$handle, $instagramUrl] = $v->instagram('instagram_handle', $in['instagram_handle'] ?? null);
-        $data['instagram_handle'] = $handle;
-        $data['instagram_url'] = $instagramUrl;
         $v->check();
         return $data;
     }
@@ -141,15 +163,32 @@ final class LeadService
         $now = Clock::now();
         $nowUtc = Clock::toUtc($now);
         $data['requested_at'] ??= $nowUtc;
+        $consentRecorded = $data['consent_status'] !== 'unknown'
+            || $data['consent_channel'] !== null
+            || $data['consent_note'] !== null;
+        $data['consent_recorded_at'] = $consentRecorded ? $nowUtc : null;
+        $data['consent_recorded_by'] = $consentRecorded ? $userId : null;
         $data['created_by'] = $userId;
         $data['stage'] = Stages::NEW_REQUEST;
         $data['stage_changed_at'] = $nowUtc;
         $suggestion = SalesRules::forStage(Stages::NEW_REQUEST, $now, $data);
         $data['next_action'] = $suggestion['action'] ?? null;
         $data['next_action_due_at'] = $suggestion['due'] ?? null;
+        $data['next_action_source'] = 'system';
+        $data['next_action_external'] = !empty($suggestion['external']) ? 1 : 0;
 
-        return Database::transaction(static function () use ($data, $nowUtc, $userId): array {
+        return Database::transaction(static function () use ($data, $nowUtc, $userId, $consentRecorded): array {
             $id = LeadRepository::insert($data);
+            if ($consentRecorded) {
+                LeadRepository::recordConsentEvent(
+                    $id,
+                    (string) $data['consent_status'],
+                    $data['consent_channel'],
+                    $data['consent_note'],
+                    $userId,
+                    $nowUtc
+                );
+            }
             self::logStatus($id, null, Stages::NEW_REQUEST, $nowUtc, $userId, null);
             return ['id' => $id];
         });
@@ -161,7 +200,7 @@ final class LeadService
      * @param array<string, mixed> $in
      * @return list<array<string, mixed>>
      */
-    public static function update(int $leadId, array $in): array
+    public static function update(int $leadId, array $in, int $userId): array
     {
         $lead = self::requireLead($leadId);
         self::assertEditable($lead);
@@ -177,7 +216,39 @@ final class LeadService
             $data['next_action_due_at'] = $data['consultation_at'];
         }
         $duplicates = LeadRepository::findDuplicates($data['mobile'], $data['instagram_handle'], $leadId);
-        LeadRepository::update($leadId, $data);
+        $currentStatus = (string) ($lead['consent_status'] ?? (($lead['consent_contact'] ?? null) === null
+            ? 'unknown'
+            : ((int) $lead['consent_contact'] === 1 ? 'granted' : 'denied')));
+        $consentChanged = $currentStatus !== $data['consent_status']
+            || ($lead['consent_channel'] ?? null) !== $data['consent_channel']
+            || ($lead['consent_note'] ?? null) !== $data['consent_note'];
+        if ($consentChanged) {
+            $data['consent_recorded_at'] = Clock::nowUtc();
+            $data['consent_recorded_by'] = $userId;
+        }
+        if (!SalesRules::hasConsent($data) && !empty($lead['next_action_external'])) {
+            $updatedLead = array_merge($lead, $data);
+            $suggestion = SalesRules::forStage((int) $lead['stage'], Clock::now(), $updatedLead);
+            $data['next_action_external'] = 0;
+            if ($suggestion !== null) {
+                $data['next_action'] = $suggestion['action'];
+                $data['next_action_due_at'] = $suggestion['due'];
+                $data['next_action_source'] = 'system';
+            }
+        }
+        Database::transaction(static function () use ($leadId, $data, $consentChanged, $userId): void {
+            LeadRepository::update($leadId, $data);
+            if ($consentChanged) {
+                LeadRepository::recordConsentEvent(
+                    $leadId,
+                    (string) $data['consent_status'],
+                    $data['consent_channel'],
+                    $data['consent_note'],
+                    $userId,
+                    (string) $data['consent_recorded_at']
+                );
+            }
+        });
         return $duplicates;
     }
 
@@ -191,6 +262,7 @@ final class LeadService
         $stage = $v->enum('stage', $in['stage'] ?? null, Stages::ids(), true);
         $action = $v->line('next_action', $in['next_action'] ?? null, 255);
         $due = $v->datetime('next_action_due_at', $in['next_action_due_at'] ?? null);
+        $external = $v->enum('next_action_external', $in['next_action_external'] ?? '0', ['0', '1']) === '1';
         $note = $v->multiline('note', $in['note'] ?? null, 1000);
         $v->check();
 
@@ -211,9 +283,12 @@ final class LeadService
         if ($to === Stages::CONSULTATION && $lead['consultation_at'] === null) {
             throw new ValidationException(['stage' => 'ابتدا زمان جلسه مشاوره را در ویرایش پرونده ثبت کنید.']);
         }
+        if ($action !== null && $external && !SalesRules::hasConsent($lead)) {
+            throw new ValidationException(['next_action_external' => 'برای اقدام بیرونی، ابتدا رضایت ثبت‌شده مشتری لازم است.']);
+        }
 
-        Database::transaction(static function () use ($lead, $to, $userId, $note, $action, $due): void {
-            self::transitionStage($lead, $to, $userId, $note, $action, $due);
+        Database::transaction(static function () use ($lead, $to, $userId, $note, $action, $due, $external): void {
+            self::transitionStage($lead, $to, $userId, $note, $action, $due, $action === null ? null : $external);
         });
     }
 
@@ -228,7 +303,8 @@ final class LeadService
         int $userId,
         ?string $note = null,
         ?string $manualAction = null,
-        ?string $manualDue = null
+        ?string $manualDue = null,
+        ?bool $manualExternal = null
     ): void {
         $now = Clock::now();
         $nowUtc = Clock::toUtc($now);
@@ -238,6 +314,9 @@ final class LeadService
         $suggestion = SalesRules::forStage($to, $now, $lead);
         $action = $manualAction ?? ($suggestion['action'] ?? null);
         $due = $manualDue ?? ($suggestion['due'] ?? null);
+        $external = $manualAction === null
+            ? !empty($suggestion['external'])
+            : (bool) ($manualExternal ?? false);
         if (!Stages::isActive($to)) {
             $due = null;
         }
@@ -253,8 +332,28 @@ final class LeadService
             'stage_changed_at' => $nowUtc,
             'next_action' => $action,
             'next_action_due_at' => $due,
+            'next_action_source' => $manualAction === null ? 'system' : 'manual',
+            'next_action_external' => $external ? 1 : 0,
         ]);
         self::logStatus($leadId, $from, $to, $nowUtc, $userId, $note);
+    }
+
+    /** محاسبه دوباره موعد مرحله جاری هنگام صدور نسخه جدید پیشنهاد. */
+    public static function refreshCurrentAction(array $lead): void
+    {
+        if (($lead['next_action_source'] ?? 'system') === 'manual') {
+            return;
+        }
+        $suggestion = SalesRules::forStage((int) $lead['stage'], Clock::now(), $lead);
+        if ($suggestion === null) {
+            return;
+        }
+        LeadRepository::update((int) $lead['id'], [
+            'next_action' => $suggestion['action'],
+            'next_action_due_at' => $suggestion['due'],
+            'next_action_source' => 'system',
+            'next_action_external' => !empty($suggestion['external']) ? 1 : 0,
+        ]);
     }
 
     /** بازگشایی پرونده بسته با ثبت درخواست مجدد مشتری. */
@@ -315,6 +414,10 @@ final class LeadService
         $occurred = $v->datetime('occurred_at', $in['occurred_at'] ?? null);
         $nextAction = $v->line('next_action', $in['next_action'] ?? null, 255);
         $nextDue = $v->datetime('next_action_due_at', $in['next_action_due_at'] ?? null);
+        $external = $v->enum('next_action_external', $in['next_action_external'] ?? '0', ['0', '1']) === '1';
+        if ($nextAction !== null && $external && !SalesRules::hasConsent($lead)) {
+            $v->fail('next_action_external', 'برای اقدام بیرونی، ابتدا رضایت ثبت‌شده مشتری لازم است.');
+        }
         $v->check();
 
         $type = (string) $type;
@@ -332,11 +435,27 @@ final class LeadService
             $occurredUtc,
             $nextAction,
             $nextDue,
+            $external,
             $userId,
             $now
         ): void {
+            $proposalVersionId = null;
+            $proposalAttempt = null;
+            if ($type === 'follow_up') {
+                $proposal = ProposalRepository::openForLead($leadId);
+                if ($proposal !== null && $proposal['status'] === 'sent') {
+                    $version = ProposalRepository::latestVersion((int) $proposal['id']);
+                    if ($version !== null && $version['issued_at'] !== null) {
+                        $proposalVersionId = (int) $version['id'];
+                        $proposalAttempt = InteractionRepository::countByProposalVersion($proposalVersionId) + 1;
+                    }
+                }
+            }
+
             InteractionRepository::insert([
                 'lead_id' => $leadId,
+                'proposal_version_id' => $proposalVersionId,
+                'proposal_attempt' => $proposalAttempt,
                 'type' => $type,
                 'channel' => $channel,
                 'outcome' => $outcome,
@@ -352,9 +471,11 @@ final class LeadService
                 return;
             }
 
-            $count = $outcome !== null
-                ? InteractionRepository::countSince($leadId, $type, $outcome, (string) $lead['stage_changed_at'])
-                : 0;
+            $count = $proposalVersionId !== null && $outcome !== null
+                ? InteractionRepository::countByProposalVersion($proposalVersionId, (string) $outcome)
+                : ($outcome !== null
+                    ? InteractionRepository::countSince($leadId, $type, $outcome, (string) $lead['stage_changed_at'])
+                    : 0);
 
             if ($type === 'follow_up' && $outcome === 'no_response' && $count >= 2) {
                 self::transitionStage($lead, Stages::INACTIVE, $userId, 'دو پیگیری بی‌پاسخ؛ پرونده غیرفعال شد.');
@@ -374,7 +495,13 @@ final class LeadService
             if ($due === null) {
                 throw new ValidationException(['next_action_due_at' => 'موعد اقدام بعدی را وارد کنید.']);
             }
-            LeadRepository::update($leadId, ['next_action' => $action, 'next_action_due_at' => $due]);
+            $suggestedExternal = $nextAction === null && !empty($suggestion['external']);
+            LeadRepository::update($leadId, [
+                'next_action' => $action,
+                'next_action_due_at' => $due,
+                'next_action_source' => $nextAction === null ? 'system' : 'manual',
+                'next_action_external' => ($nextAction !== null ? $external : $suggestedExternal) ? 1 : 0,
+            ]);
         });
     }
 
@@ -385,11 +512,22 @@ final class LeadService
         if (!isset(self::START_CHECKS[$code])) {
             throw new ValidationException(['form' => 'مورد چک‌لیست نامعتبر است.']);
         }
-        if ($checked) {
-            LeadRepository::addCheck($leadId, $code, $userId);
-        } else {
-            LeadRepository::removeCheck($leadId, $code);
-        }
+
+        Database::withAdvisoryLock('royalcrm.start.' . $leadId, 15, static function () use ($leadId, $code, $checked, $userId): void {
+            $current = LeadRepository::check($leadId, $code);
+            if (($current !== null) === $checked) {
+                return;
+            }
+            $at = Clock::nowUtc();
+            Database::transaction(static function () use ($leadId, $code, $checked, $userId, $at): void {
+                if ($checked) {
+                    LeadRepository::addCheck($leadId, $code, $userId);
+                } else {
+                    LeadRepository::removeCheck($leadId, $code);
+                }
+                LeadRepository::recordCheckEvent($leadId, $code, $checked, $userId, $at);
+            });
+        });
     }
 
     /**
@@ -398,6 +536,14 @@ final class LeadService
      * @param array<string, mixed> $in
      */
     public static function startProject(int $leadId, array $in, int $userId): void
+    {
+        Database::withAdvisoryLock('royalcrm.start.' . $leadId, 15, static function () use ($leadId, $in, $userId): void {
+            self::startProjectLocked($leadId, $in, $userId);
+        });
+    }
+
+    /** @param array<string, mixed> $in */
+    private static function startProjectLocked(int $leadId, array $in, int $userId): void
     {
         $lead = self::requireLead($leadId);
         self::assertEditable($lead);
@@ -416,13 +562,26 @@ final class LeadService
         if (Clock::fromUtc($startedAt) > $now) {
             throw new ValidationException(['project_started_at' => 'تاریخ شروع پروژه نمی‌تواند در آینده باشد.']);
         }
-        if (ProposalRepository::acceptedForLead($leadId) === null) {
-            throw new ValidationException(['form' => 'پیشنهاد پذیرفته‌شده‌ای برای این پرونده ثبت نشده است.']);
+        $accepted = ProposalRepository::acceptedForLead($leadId);
+        if ($accepted === null
+            || $accepted['accepted_version_id'] === null
+            || (int) ($accepted['accepted_version_proposal_id'] ?? 0) !== (int) $accepted['id']
+            || $accepted['accepted_version_issued_at'] === null
+            || $accepted['decided_at'] === null
+        ) {
+            throw new ValidationException(['form' => 'پیشنهاد پذیرفته‌شده با نسخه صادرشده مشخصی ثبت نشده است.']);
         }
         $missing = array_diff(array_keys(self::START_CHECKS), LeadRepository::checkCodes($leadId));
         if ($missing !== []) {
             $labels = array_map(static fn (string $code): string => self::START_CHECKS[$code], $missing);
             throw new ValidationException(['form' => 'این موارد هنوز تأیید نشده‌اند: ' . implode('، ', $labels)]);
+        }
+        $prepayment = LeadRepository::check($leadId, 'prepayment_received');
+        if ($prepayment === null
+            || Clock::fromUtc($startedAt) < Clock::fromUtc((string) $accepted['decided_at'])
+            || Clock::fromUtc($startedAt) < Clock::fromUtc((string) $prepayment['confirmed_at'])
+        ) {
+            throw new ValidationException(['project_started_at' => 'تاریخ شروع باید پس از پذیرش پیشنهاد و تأیید وصول پیش‌پرداخت باشد.']);
         }
 
         Database::transaction(static function () use ($lead, $leadId, $startedAt, $userId): void {

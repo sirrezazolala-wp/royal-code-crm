@@ -6,6 +6,7 @@ namespace RoyalCrm\Support;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use RoyalCrm\Core\Database;
 
 /**
  * تقویم کاری رویال‌کد: شنبه تا چهارشنبه، ساعت ۸ تا ۱۶ به وقت ایران.
@@ -18,9 +19,47 @@ final class WorkCalendar
     /** روزهای کاری براساس date('w'): ۰ یکشنبه تا ۶ شنبه */
     private const WORKING_WEEKDAYS = [6, 0, 1, 2, 3];
 
+    /** @var array<int, list<string>> */
+    private static array $companyHolidays = [];
+    /** @var array<int, bool> */
+    private static array $completeYears = [];
+
     public static function isWorkingDay(DateTimeImmutable $time): bool
     {
-        return in_array((int) Clock::tehran($time)->format('w'), self::WORKING_WEEKDAYS, true);
+        $tehran = Clock::tehran($time);
+        if (!in_array((int) $tehran->format('w'), self::WORKING_WEEKDAYS, true)) {
+            return false;
+        }
+        return !in_array($tehran->format('Y-m-d'), self::companyHolidays((int) $tehran->format('Y')), true);
+    }
+
+    public static function officialHolidaysComplete(int $year): bool
+    {
+        if (!Database::hasConnection()) {
+            return false;
+        }
+        if (!array_key_exists($year, self::$completeYears)) {
+            $row = Database::one('SELECT official_holidays_complete FROM calendar_years WHERE year = ?', [$year]);
+            self::$completeYears[$year] = (int) ($row['official_holidays_complete'] ?? 0) === 1;
+        }
+        return self::$completeYears[$year];
+    }
+
+    /** @return list<string> */
+    private static function companyHolidays(int $year): array
+    {
+        if (!array_key_exists($year, self::$companyHolidays)) {
+            if (!Database::hasConnection()) {
+                return [];
+            }
+            $start = sprintf('%04d-01-01', $year);
+            $end = sprintf('%04d-01-01', $year + 1);
+            self::$companyHolidays[$year] = array_map(
+                static fn (array $row): string => (string) $row['holiday_date'],
+                Database::select('SELECT holiday_date FROM company_holidays WHERE holiday_date >= ? AND holiday_date < ?', [$start, $end])
+            );
+        }
+        return self::$companyHolidays[$year];
     }
 
     /**
@@ -78,6 +117,12 @@ final class WorkCalendar
             } while (!self::isWorkingDay($day));
         }
         return self::nextOpening($day);
+    }
+
+    public static function clearCache(): void
+    {
+        self::$companyHolidays = [];
+        self::$completeYears = [];
     }
 
     public static function zone(): DateTimeZone

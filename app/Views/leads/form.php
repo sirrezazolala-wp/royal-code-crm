@@ -39,8 +39,8 @@ $action = $isEdit ? url('/leads/' . $lead['id']) : url('/leads');
             <input name="full_name" value="<?= old($form, 'full_name') ?>" required maxlength="120">
             <?= field_error($errors, 'full_name') ?>
         </label>
-        <label>شماره موبایل *
-            <input name="mobile" value="<?= old($form, 'mobile') ?>" required maxlength="20" dir="ltr" inputmode="tel" placeholder="09121234567">
+        <label>شماره موبایل (در صورت نداشتن، پیج اینستاگرام را وارد کنید)
+            <input name="mobile" value="<?= old($form, 'mobile') ?>" maxlength="20" dir="ltr" inputmode="tel" placeholder="09121234567">
             <?= field_error($errors, 'mobile') ?>
         </label>
         <label>نام کسب‌وکار
@@ -72,13 +72,26 @@ $action = $isEdit ? url('/leads/' . $lead['id']) : url('/leads');
             <input name="preferred_time" value="<?= old($form, 'preferred_time') ?>" maxlength="120">
             <?= field_error($errors, 'preferred_time') ?>
         </label>
-        <label>رضایت مشتری برای تماس و پیگیری
-            <select name="consent_contact">
-                <option value="" <?= sel($form, 'consent_contact', '') ?>>نامعلوم</option>
-                <option value="1" <?= sel($form, 'consent_contact', '1') ?>>بله</option>
-                <option value="0" <?= sel($form, 'consent_contact', '0') ?>>خیر</option>
+        <label>وضعیت رضایت برای تماس و پیگیری
+            <select name="consent_status">
+                <?php foreach (LeadService::CONSENT_STATUSES as $key => $label): ?>
+                    <option value="<?= e($key) ?>" <?= sel($form, 'consent_status', $key) ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
             </select>
-            <?= field_error($errors, 'consent_contact') ?>
+            <?= field_error($errors, 'consent_status') ?>
+        </label>
+        <label>کانال ثبت رضایت
+            <select name="consent_channel">
+                <option value="">ثبت نشده</option>
+                <?php foreach (LeadService::CHANNELS as $key => $label): ?>
+                    <option value="<?= e($key) ?>" <?= sel($form, 'consent_channel', $key) ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+            <?= field_error($errors, 'consent_channel') ?>
+        </label>
+        <label class="full">توضیح یا مستند ثبت رضایت
+            <textarea name="consent_note" maxlength="1000"><?= old($form, 'consent_note') ?></textarea>
+            <?= field_error($errors, 'consent_note') ?>
         </label>
         <label>تاریخ ثبت درخواست (ساعت ایران، خالی یعنی همین الان)
             <input type="datetime-local" name="requested_at" value="<?= old($form, 'requested_at') ?>" dir="ltr">

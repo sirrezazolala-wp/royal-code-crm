@@ -21,7 +21,13 @@ CREATE DATABASE royalcrm CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 php -S localhost:8000 server.php
 ```
 
-سپس این آدرس را باز کنید:
+ابتدا از ریشه پروژه کلید نصب را بسازید و آن را از خروجی ترمینال کپی کنید:
+
+```
+php bin/generate-install-key.php
+```
+
+سپس این آدرس را باز کنید و کلید را در فرم وارد کنید:
 
 ```
 http://localhost:8000/install.php
@@ -39,8 +45,9 @@ http://localhost:8000/login
 ## روش ۲: XAMPP یا MAMP با Apache
 
 1. کل پوشه پروژه را در `htdocs` بگذارید، مثلاً `htdocs/crm`.
-2. مطمئن شوید `mod_rewrite` روشن است.
-3. این آدرس را باز کنید:
+2. از ریشه پروژه با PHP CLI دستور `php bin/generate-install-key.php` را اجرا کنید و کلید را کپی کنید.
+3. مطمئن شوید `mod_rewrite` روشن است.
+4. این آدرس را باز کنید:
 
    ```
    http://localhost/crm/install.php
@@ -63,7 +70,7 @@ php bin/install.php
 ## پس از نصب
 
 - وارد برنامه شوید.
-- فایل `public/install.php` را پاک کنید. نصب دوباره از آن ممکن نیست، ولی آدرسش باز است.
+- فایل‌های `public/install.php` و `install.php` ریشه را پاک کنید؛ `config/installed.lock` را نگه دارید. کلید یک‌بارمصرف پس از نصب خودکار حذف می‌شود.
 - `app.debug` را `false` نگه دارید (نصب‌کننده همین‌طور می‌نویسد) و داده‌های واقعی را در
   همان پایگاه داده لوکال نگه ندارید.
 - برای تغییر جداول پس از به‌روزرسانی فایل‌ها:

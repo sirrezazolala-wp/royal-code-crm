@@ -20,11 +20,24 @@ final class InteractionRepository
     public static function forLead(int $leadId): array
     {
         return Database::select(
-            'SELECT i.*, u.display_name AS user_name FROM interactions i'
+            'SELECT i.*, u.display_name AS user_name, pv.version_no AS proposal_version_no FROM interactions i'
             . ' LEFT JOIN users u ON u.id = i.user_id'
+            . ' LEFT JOIN proposal_versions pv ON pv.id = i.proposal_version_id'
             . ' WHERE i.lead_id = ? ORDER BY i.occurred_at ASC, i.id ASC',
             [$leadId]
         );
+    }
+
+    public static function countByProposalVersion(int $versionId, ?string $outcome = null): int
+    {
+        $sql = "SELECT COUNT(*) AS c FROM interactions WHERE proposal_version_id = ? AND type = 'follow_up'";
+        $params = [$versionId];
+        if ($outcome !== null) {
+            $sql .= ' AND outcome = ?';
+            $params[] = $outcome;
+        }
+        $row = Database::one($sql, $params);
+        return (int) ($row['c'] ?? 0);
     }
 
     /** تعداد تعامل‌های یک نوع و نتیجه از زمان داده‌شده (UTC). */
