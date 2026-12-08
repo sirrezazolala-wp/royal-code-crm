@@ -26,6 +26,7 @@ use RoyalCrm\Domain\Stages;
 
 define('ROOT_PATH', dirname(__DIR__));
 require ROOT_PATH . '/app/autoload.php';
+require_once ROOT_PATH . '/app/helpers.php';
 
 $host = getenv('CRM_TEST_DB_HOST') ?: '127.0.0.1';
 $port = (int) (getenv('CRM_TEST_DB_PORT') ?: 3306);
