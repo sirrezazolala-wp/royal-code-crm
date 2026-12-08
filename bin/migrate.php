@@ -21,3 +21,6 @@ $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
 echo $applied === []
     ? "هیچ مهاجرت جدیدی وجود نداشت.\n"
     : 'مهاجرت‌های اعمال‌شده: ' . implode(', ', $applied) . "\n";
+if (($backup = Migrator::lastBackup()) !== null) {
+    echo 'پشتیبان پایگاه داده: ' . $backup . "\n";
+}

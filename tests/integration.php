@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 use RoyalCrm\Core\Auth;
 use RoyalCrm\Core\Database;
+use RoyalCrm\Core\DatabaseBackup;
 use RoyalCrm\Core\Installer;
 use RoyalCrm\Core\Migrator;
 use RoyalCrm\Repositories\CalendarRepository;
@@ -332,6 +333,38 @@ if (WorkCalendar::isWorkingDay(Clock::fromUtc('2024-03-23 06:30:00'))) {
 CalendarRepository::remove('2024-03-23');
 if (!WorkCalendar::isWorkingDay(Clock::fromUtc('2024-03-23 06:30:00'))) {
     throw new RuntimeException('حذف تعطیلی داخلی باید محاسبه روز کاری را به حالت قبل برگرداند.');
+}
+
+$failedMigrationDir = sys_get_temp_dir() . '/royalcrm-failed-migration-' . bin2hex(random_bytes(4));
+if (!mkdir($failedMigrationDir, 0777, true)) {
+    throw new RuntimeException('ساخت پوشه مهاجرت آزمایشی ممکن نشد.');
+}
+file_put_contents(
+    $failedMigrationDir . '/003_test_failure.sql',
+    "CREATE TABLE migration_rollback_probe (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB;\nINVALID SQL;\n"
+);
+try {
+    $rolledBack = false;
+    try {
+        Migrator::run($pdo, $failedMigrationDir);
+    } catch (RuntimeException $e) {
+        $rolledBack = str_contains($e->getMessage(), 'بازگردانی شد');
+    }
+    $probe = $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'migration_rollback_probe'"
+    )->fetchColumn();
+    $adminAfterRollback = Database::one('SELECT display_name FROM users WHERE id = ?', [$adminId]);
+    if (!$rolledBack || (int) $probe !== 0 || ($adminAfterRollback['display_name'] ?? null) !== 'مدیر آزمون') {
+        throw new RuntimeException('پس از شکست مهاجرت باید ساختار و داده‌های پایگاه داده کامل بازگردانی شوند.');
+    }
+    $backup = Migrator::lastBackup();
+    if ($backup === null) {
+        throw new RuntimeException('مسیر پشتیبان پیش از مهاجرت ثبت نشد.');
+    }
+    @unlink(ROOT_PATH . '/' . $backup);
+} finally {
+    @unlink($failedMigrationDir . '/003_test_failure.sql');
+    @rmdir($failedMigrationDir);
 }
 
 fwrite(STDOUT, "آزمون‌های یکپارچگی MySQL موفق بودند.\n");

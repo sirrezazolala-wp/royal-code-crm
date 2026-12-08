@@ -8,11 +8,13 @@ declare(strict_types=1);
  *   php bin/update.php apply <zip>     آماده‌سازی بسته و جایگزینی فایل‌ها
  *   php bin/update.php database        اجرای مهاجرت‌های پایگاه داده
  *   php bin/update.php restore <dir>   بازگردانی فایل‌ها از پشتیبان
+ *   php bin/update.php restore-db <file> بازگردانی پایگاه داده از پشتیبان
  *
  * روی هاست بدون SSH از صفحه «به‌روزرسانی» در پنل استفاده کنید.
  */
 
 use RoyalCrm\Core\Database;
+use RoyalCrm\Core\DatabaseBackup;
 use RoyalCrm\Core\Migrator;
 use RoyalCrm\Core\Updater;
 
@@ -52,14 +54,27 @@ try {
         exit(0);
     }
 
-    // status و database به تنظیمات و پایگاه داده نیاز دارند
+    // status، database و restore-db به تنظیمات و پایگاه داده نیاز دارند
     require $root . '/app/bootstrap.php';
+
+    if ($command === 'restore-db') {
+        $backup = $arguments[1] ?? '';
+        if ($backup === '') {
+            exit('مسیر نسبی پشتیبان را بدهید: php bin/update.php restore-db storage/backups/database-....jsonl.gz' . PHP_EOL);
+        }
+        DatabaseBackup::restore(Database::pdo(), ROOT_PATH, $backup);
+        echo 'پایگاه داده از پشتیبان بازگردانی شد: ' . $backup . PHP_EOL;
+        exit(0);
+    }
 
     if ($command === 'database') {
         $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
         echo $applied === []
             ? 'مهاجرت جدیدی نبود؛ پایگاه داده به‌روز است.' . PHP_EOL
             : 'مهاجرت‌های اجراشده: ' . implode(', ', $applied) . PHP_EOL;
+        if (($backup = Migrator::lastBackup()) !== null) {
+            echo 'پشتیبان پایگاه داده: ' . $backup . PHP_EOL;
+        }
         exit(0);
     }
 
@@ -71,6 +86,8 @@ try {
     echo 'بسته آماده نصب: ' . (Updater::stagedVersion(ROOT_PATH) ?? 'هیچ') . PHP_EOL;
     $backups = Updater::backups(ROOT_PATH);
     echo 'آخرین پشتیبان فایل‌ها: ' . ($backups[0] ?? 'هیچ') . PHP_EOL;
+    $databaseBackups = DatabaseBackup::backups(ROOT_PATH);
+    echo 'آخرین پشتیبان پایگاه داده: ' . ($databaseBackups[0] ?? 'هیچ') . PHP_EOL;
 } catch (Throwable $e) {
     exit('خطا: ' . $e->getMessage() . PHP_EOL);
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RoyalCrm\Controllers;
 
 use RoyalCrm\Core\Database;
+use RoyalCrm\Core\DatabaseBackup;
 use RoyalCrm\Core\Migrator;
 use RoyalCrm\Core\Session;
 use RoyalCrm\Core\Updater;
@@ -15,9 +16,9 @@ use ZipArchive;
 /**
  * به‌روزرسانی از داخل پنل، فقط برای مدیر.
  *
- * ابزار به‌روزرسانی مدیریتی. دریافت‌ها و ZIP از نظر امضای رمزنگاری‌شده تأیید نمی‌شوند؛
- * پشتیبان فایل می‌گیرد اما برای پایگاه داده rollback خودکار ندارد. تا تکمیل این
- * کنترل‌ها، قابلیت فقط برای محیط آزمایشی است و Production-ready محسوب نمی‌شود.
+ * ابزار به‌روزرسانی مدیریتی. دریافت‌ها و ZIP هنوز از نظر امضای رمزنگاری‌شده تأیید نمی‌شوند.
+ * پیش از Migration از پایگاه داده پشتیبان می‌گیرد و در شکست، بازیابی خودکار را امتحان می‌کند؛
+ * تا تکمیل اصالت‌سنجی بسته، قابلیت فقط برای محیط آزمایشی است و Production-ready محسوب نمی‌شود.
  */
 final class UpdateController extends Controller
 {
@@ -34,6 +35,7 @@ final class UpdateController extends Controller
             'pending' => Migrator::pending(Database::pdo(), $root . '/database/migrations'),
             'settings' => Updater::settings($root),
             'backups' => Updater::backups($root),
+            'databaseBackups' => DatabaseBackup::backups($root),
             'hasZip' => class_exists(ZipArchive::class),
         ]);
     }
@@ -131,15 +133,19 @@ final class UpdateController extends Controller
             $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
         } catch (Throwable $e) {
             error_log((string) $e);
-            Session::flash('error', 'مهاجرت پایگاه داده اجرا نشد. جزئیات در گزارش سرور ثبت شده است.');
+            Session::flash(
+                'error',
+                'مهاجرت انجام نشد. سامانه بازگردانی خودکار را انجام داد یا پشتیبان را برای بازیابی دستی نگه داشت؛ جزئیات در گزارش سرور است.'
+            );
             redirect('/update');
         }
-        Session::flash(
-            'success',
-            $applied === []
-                ? 'مهاجرت جدیدی نبود؛ پایگاه داده به‌روز است.'
-                : 'مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied)
-        );
+        $message = $applied === []
+            ? 'مهاجرت جدیدی نبود؛ پایگاه داده به‌روز است.'
+            : 'مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied);
+        if (($backup = Migrator::lastBackup()) !== null) {
+            $message .= ' پشتیبان پایگاه داده: ' . $backup;
+        }
+        Session::flash('success', $message);
         redirect('/update');
     }
 
@@ -158,9 +164,17 @@ final class UpdateController extends Controller
             $applied = Migrator::run(Database::pdo(), ROOT_PATH . '/database/migrations');
         } catch (Throwable $e) {
             error_log((string) $e);
+            try {
+                Updater::restore(ROOT_PATH, $result['backup']);
+                $fileMessage = ' فایل‌های برنامه هم از پشتیبان قبلی بازگردانی شدند.';
+            } catch (Throwable $restoreError) {
+                error_log((string) $restoreError);
+                $fileMessage = ' بازگردانی فایل‌ها خودکار انجام نشد؛ پشتیبان فایل‌ها: ' . $result['backup'];
+            }
             Session::flash(
                 'error',
-                'فایل‌ها به‌روز شدند، اما مهاجرت پایگاه داده انجام نشد. جزئیات در گزارش سرور ثبت شده است؛ پس از بررسی، از همین صفحه مهاجرت‌ها را دوباره اجرا کنید.'
+                'مهاجرت انجام نشد؛ پایگاه داده بازگردانی خودکار شد یا پشتیبان آن برای بازیابی دستی محفوظ است.'
+                . $fileMessage . ' جزئیات در گزارش سرور است.'
             );
             redirect('/update');
         }
@@ -169,6 +183,9 @@ final class UpdateController extends Controller
         $message .= $applied === []
             ? ' پایگاه داده به‌روز بود.'
             : ' مهاجرت‌ها اجرا شدند: ' . implode('، ', $applied);
+        if (($databaseBackup = Migrator::lastBackup()) !== null) {
+            $message .= ' پشتیبان پایگاه داده: ' . $databaseBackup;
+        }
         Session::flash('success', $message);
         redirect('/update');
     }

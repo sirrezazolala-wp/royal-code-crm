@@ -9,38 +9,69 @@ use PDOException;
 
 /**
  * اجرای مهاجرت‌های نسخه‌دار به ترتیب نام فایل؛ هر فایل فقط یک بار اجرا می‌شود.
- * دستورهای DDL در MySQL تراکنش را خودکار commit می‌کنند، پس هر فایل باید
- * کوچک و قابل بازیابی باشد و پیش از اجرا پشتیبان گرفته شود.
+ * چون DDL در MySQL تراکنش را خودکار commit می‌کند، پیش از مهاجرت snapshot پایگاه داده
+ * ذخیره می‌شود و در شکست، بازگردانی کامل از snapshot انجام می‌گیرد.
  */
 final class Migrator
 {
+    private static ?string $lastBackup = null;
+
+    public static function lastBackup(): ?string
+    {
+        return self::$lastBackup;
+    }
+
     /** @return list<string> نام فایل‌هایی که در این اجرا اعمال شدند */
     public static function run(PDO $pdo, string $dir): array
     {
+        self::$lastBackup = null;
         return Database::withAdvisoryLock('royalcrm.migrations', 30, static function () use ($pdo, $dir): array {
-            $pdo->exec(
-                'CREATE TABLE IF NOT EXISTS schema_migrations (
-                    version VARCHAR(100) NOT NULL,
-                    applied_at DATETIME NOT NULL,
-                    PRIMARY KEY (version)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
-            );
-
-            $applied = [];
-            foreach (self::pending($pdo, $dir) as $name) {
-                $path = rtrim($dir, '/') . '/' . $name;
-                $sqlFile = @file_get_contents($path);
-                if (!is_string($sqlFile)) {
-                    throw new \RuntimeException('خواندن فایل مهاجرت ممکن نشد: ' . $name);
-                }
-                foreach (self::statements($sqlFile) as $sql) {
-                    self::executeStatement($pdo, $sql, $name);
-                }
-                $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP())');
-                $stmt->execute([$name]);
-                $applied[] = $name;
+            $pending = self::pending($pdo, $dir);
+            if ($pending === []) {
+                return [];
             }
-            return $applied;
+
+            $root = defined('ROOT_PATH') ? (string) ROOT_PATH : dirname(dirname(rtrim($dir, '/')));
+            $backup = DatabaseBackup::create($pdo, $root);
+            self::$lastBackup = $backup;
+
+            try {
+                $pdo->exec(
+                    'CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version VARCHAR(100) NOT NULL,
+                        applied_at DATETIME NOT NULL,
+                        PRIMARY KEY (version)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+                );
+
+                $applied = [];
+                foreach ($pending as $name) {
+                    $path = rtrim($dir, '/') . '/' . $name;
+                    $sqlFile = @file_get_contents($path);
+                    if (!is_string($sqlFile)) {
+                        throw new \RuntimeException('خواندن فایل مهاجرت ممکن نشد: ' . $name);
+                    }
+                    foreach (self::statements($sqlFile) as $sql) {
+                        self::executeStatement($pdo, $sql, $name);
+                    }
+                    $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, UTC_TIMESTAMP())');
+                    $stmt->execute([$name]);
+                    $applied[] = $name;
+                }
+                return $applied;
+            } catch (\Throwable $e) {
+                try {
+                    DatabaseBackup::restore($pdo, $root, $backup);
+                } catch (\Throwable $restoreError) {
+                    throw new \RuntimeException(
+                        'مهاجرت شکست خورد و بازگردانی خودکار نیز ناموفق بود؛ پشتیبان در ' . $backup
+                        . ' محفوظ است. خطای بازگردانی: ' . $restoreError->getMessage(),
+                        0,
+                        $e
+                    );
+                }
+                throw new \RuntimeException('مهاجرت شکست خورد؛ پایگاه داده از پشتیبان ' . $backup . ' بازگردانی شد.', 0, $e);
+            }
         }, $pdo);
     }
 

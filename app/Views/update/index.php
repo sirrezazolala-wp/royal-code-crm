@@ -4,8 +4,8 @@
 </div>
 
 <div class="alert alert-danger">
-    به‌روزرسانی فعلی برای Production تأیید نشده است: بسته‌ها امضای دیجیتال یا بررسی hash ندارند و از پایگاه داده پشتیبان خودکار گرفته نمی‌شود.
-    شکست Migration ممکن است نیازمند بازیابی دستی باشد. روی هاست عملیاتی از دکمه‌های این صفحه استفاده نکنید.
+    به‌روزرسانی فعلی برای Production تأیید نشده است: بسته‌ها هنوز امضای دیجیتال معتبر ندارند.
+    پیش از Migration پشتیبان فشردهٔ پایگاه داده گرفته و در شکست، بازگردانی خودکار انجام می‌شود؛ بااین‌حال روی هاست عملیاتی از دکمه‌های این صفحه استفاده نکنید تا اصالت بسته نیز تأیید شود.
 </div>
 
 <?php if ($manifest !== null && $newer): ?>
@@ -19,7 +19,7 @@
 
 <div class="card">
     <h2>راه اول: یک دکمه</h2>
-    <p>این دکمه فایل‌ها را از منبع تنظیم‌شده دریافت و Migrationهای معلق را اجرا می‌کند؛ اصالت بسته و پشتیبان پایگاه داده را تضمین نمی‌کند. فقط در محیط آزمایشی از آن استفاده کنید.</p>
+    <p>این دکمه فایل‌ها را از منبع تنظیم‌شده دریافت و Migrationهای معلق را اجرا می‌کند؛ بسته هنوز اصالت‌سنجی رمزنگاری‌شده نمی‌شود. پیش از Migration پشتیبان دیتابیس ذخیره می‌شود و در شکست، بازگردانی خودکار تلاش خواهد شد. فقط در محیط آزمایشی استفاده کنید.</p>
     <form method="post" action="<?= e(url('/update/run')) ?>" class="inline">
         <?= csrf_field() ?>
         <button class="btn btn-primary" type="submit" <?= $hasZip ? '' : 'disabled' ?>>بررسی و به‌روزرسانی</button>
@@ -72,7 +72,7 @@
 <?php endif; ?>
 
 <div class="alert alert-warning">
-    پشتیبان فایل‌ها Migration پایگاه داده را برنمی‌گرداند. پیش از آزمایش از پایگاه داده و فایل‌های برنامه نسخه مستقل بگیرید؛ راهنما:
+    پشتیبان خودکار پایگاه داده هنگام اجرای Migration ذخیره می‌شود و اگر Migration شکست بخورد، بازگردانی خودکار انجام می‌شود. پیش از هر ارتقا همچنان نسخه مستقل و قابل‌بازیابی تهیه کنید؛ راهنما:
     <code>docs/backup-restore.md</code>
 </div>
 
@@ -93,6 +93,17 @@
             <?php endforeach; ?>
         </ul>
         <p class="muted">بازگردانی: <code>php bin/update.php restore <?= e($backups[0]) ?></code></p>
+    <?php endif; ?>
+    <?php if ($databaseBackups === []): ?>
+        <p class="muted">هنوز پشتیبان پایگاه داده‌ای ساخته نشده است.</p>
+    <?php else: ?>
+        <p class="muted">پشتیبان‌های پایگاه داده (فشرده):</p>
+        <ul class="list">
+            <?php foreach ($databaseBackups as $backup): ?>
+                <li><code><?= e($backup) ?></code></li>
+            <?php endforeach; ?>
+        </ul>
+        <p class="muted">بازیابی اضطراری از خط فرمان: <code>php bin/update.php restore-db <?= e($databaseBackups[0]) ?></code></p>
     <?php endif; ?>
     <p class="muted">راهنمای کامل: <code>docs/update.md</code></p>
 </details>
