@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RoyalCrm\Core;
 
+use RoyalCrm\Repositories\LoginRateLimitRepository;
 use RoyalCrm\Repositories\UserRepository;
 use RoyalCrm\Support\Clock;
 
