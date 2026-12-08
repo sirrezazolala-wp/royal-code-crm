@@ -20,6 +20,7 @@ final class UpdaterTest extends TestCase
         $this->assertTrue(Updater::shouldReplace('public/assets/app.css'), 'فایل عمومی');
         $this->assertTrue(Updater::shouldReplace('database/migrations/002_x.sql'), 'مهاجرت تازه');
         $this->assertTrue(Updater::shouldReplace('VERSION'), 'فایل نسخه');
+        $this->assertTrue(Updater::shouldReplace('.htaccess'), 'قواعد ریشه باید با به‌روزرسانی قابل بازیابی باشند');
         $this->assertTrue(Updater::shouldReplace('config/packages.php'), 'کاتالوگ قابل انتشار پکیج‌ها');
         $this->assertTrue(!Updater::shouldReplace('config/config.php'), 'تنظیمات هرگز جایگزین نمی‌شود');
         $this->assertTrue(!Updater::shouldReplace('config/update.php'), 'تنظیمات به‌روزرسانی');
@@ -134,6 +135,7 @@ final class UpdaterTest extends TestCase
             $zip = new ZipArchive();
             $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
             $zip->addFromString('pkg/VERSION', "0.2.0\n");
+            $zip->addFromString('pkg/.htaccess', "RewriteEngine On\n");
             $zip->addFromString('pkg/app/bootstrap.php', "<?php // نسخه تازه\n");
             $zip->addFromString('pkg/config/packages.php', "<?php // کاتالوگ تازه\n");
             $zip->addFromString('pkg/config/config.php', "<?php // نباید جایگزین شود\n");
@@ -157,12 +159,17 @@ final class UpdaterTest extends TestCase
 
             $result = Updater::apply($root);
             $this->assertSame('0.2.0', $result['version']);
-            $this->assertSame(3, $result['files'], 'VERSION، app/bootstrap.php و کاتالوگ پکیج‌ها جایگزین می‌شوند');
+            $this->assertSame(4, $result['files'], 'VERSION، htaccess، app/bootstrap.php و کاتالوگ پکیج‌ها جایگزین می‌شوند');
 
             $this->assertSame(
                 "<?php // نسخه تازه\n",
                 (string) file_get_contents($root . '/app/bootstrap.php'),
                 'فایل برنامه جایگزین نشد'
+            );
+            $this->assertSame(
+                "RewriteEngine On\n",
+                (string) file_get_contents($root . '/.htaccess'),
+                'فایل htaccess غایب باید با به‌روزرسانی ساخته شود'
             );
             $this->assertSame(
                 "<?php return ['x' => 1];\n",
