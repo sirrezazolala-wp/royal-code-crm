@@ -25,6 +25,7 @@ use ZipArchive;
 final class Updater
 {
     public const MAX_BYTES = 20971520;
+    private const AUTO_UPDATES_ALLOWED = false; // 0.4.0 manual preview; re-enable only in a reviewed production release.
     private const MAX_UNPACKED_BYTES = 104857600;
     private const MAX_ARCHIVE_ENTRIES = 5000;
 
@@ -65,7 +66,7 @@ final class Updater
     /**
      * تنظیمات به‌روزرسانی از config/update.php؛ اگر نبود، مقدار پیش‌فرض.
      *
-     * @return array{manifest_url: string, repo_url: string, release_url: string, token: string, public_key: string, max_bytes: int}
+     * @return array{manifest_url: string, repo_url: string, release_url: string, token: string, public_key: string, auto_updates_enabled: bool, max_bytes: int}
      */
     public static function settings(string $root): array
     {
@@ -96,14 +97,27 @@ final class Updater
         if ($maxBytes <= 0 || $maxBytes > self::MAX_BYTES) {
             $maxBytes = self::MAX_BYTES;
         }
+        $publicKey = isset($settings['public_key']) && is_string($settings['public_key'])
+            ? trim($settings['public_key'])
+            : '';
         return [
             'manifest_url' => $url,
             'repo_url' => $repo,
             'release_url' => $repo . '/releases/latest',
             'token' => isset($settings['token']) && is_string($settings['token']) ? trim($settings['token']) : '',
-            'public_key' => isset($settings['public_key']) && is_string($settings['public_key']) ? trim($settings['public_key']) : '',
+            'public_key' => $publicKey,
+            'auto_updates_enabled' => self::AUTO_UPDATES_ALLOWED
+                && ($settings['auto_updates_enabled'] ?? false) === true
+                && $publicKey !== '',
             'max_bytes' => $maxBytes,
         ];
+    }
+
+    public static function assertAutoUpdatesEnabled(string $root): void
+    {
+        if (!self::settings($root)['auto_updates_enabled']) {
+            throw new RuntimeException('به‌روزرسانی خودکار غیرفعال است؛ این نسخه را فقط به‌صورت دستی روی محیط آزمایشی نصب کنید.');
+        }
     }
 
     public static function updateDir(string $root): string

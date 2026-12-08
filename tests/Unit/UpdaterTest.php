@@ -121,6 +121,28 @@ final class UpdaterTest extends TestCase
         }
     }
 
+    public function testAutomaticUpdatesStayDisabledInManualPreviewEvenWithConfig(): void
+    {
+        $root = sys_get_temp_dir() . '/crm-update-disabled-' . bin2hex(random_bytes(4));
+        mkdir($root . '/config', 0777, true);
+        try {
+            file_put_contents($root . '/config/update.php', "<?php return [];" . PHP_EOL);
+            $this->assertTrue(!Updater::settings($root)['auto_updates_enabled'], 'به‌روزرسانی خودکار باید پیش‌فرض خاموش باشد');
+            $this->assertThrows(RuntimeException::class, static fn () => Updater::assertAutoUpdatesEnabled($root));
+
+            file_put_contents(
+                $root . '/config/update.php',
+                "<?php return ['auto_updates_enabled' => true, 'public_key' => 'configured'];" . PHP_EOL
+            );
+            $this->assertTrue(!Updater::settings($root)['auto_updates_enabled'], 'حتی تنظیم صریح نیز در پیش‌انتشار 0.4 updater را روشن نکند');
+            $this->assertThrows(RuntimeException::class, static fn () => Updater::assertAutoUpdatesEnabled($root));
+        } finally {
+            @unlink($root . '/config/update.php');
+            @rmdir($root . '/config');
+            @rmdir($root);
+        }
+    }
+
     public function testZipIsStagedAndAppliedWithoutTouchingConfig(): void
     {
         if (!class_exists(ZipArchive::class)) {

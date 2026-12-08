@@ -11,6 +11,9 @@ return [
     'repo_url' => 'https://github.com/sirrezazolala-wp/royal-code-crm',
     'manifest_url' => 'https://github.com/sirrezazolala-wp/royal-code-crm/releases/latest/download/version.json',
 
+    // در پیش‌انتشار دستی 0.4.0، Updater در کد hard-off است؛ این گزینه به‌تنهایی آن را فعال نمی‌کند.
+    'auto_updates_enabled' => false,
+
     // محتوای کامل کلید عمومی RSA ناشر؛ کلید خصوصی فقط در GitHub Actions secret می‌ماند.
     'public_key' => '',
 

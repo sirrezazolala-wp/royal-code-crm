@@ -1,0 +1,101 @@
+name: Manual Experimental Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - VERSION
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - image: mysql:8.0
+            name: MySQL 8.0
+          - image: mariadb:10.11
+            name: MariaDB 10.11
+    services:
+      mysql:
+        image: ${{ matrix.database.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: royal_crm_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_mysql, zip
+      - name: Syntax check
+        run: find . -path ./.git -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Unit tests
+        run: php tests/run.php
+      - name: ${{ matrix.database.name }} integration tests
+        env:
+          CRM_TEST_DB_HOST: 127.0.0.1
+          CRM_TEST_DB_PORT: 3306
+          CRM_TEST_DB_NAME: royal_crm_ci
+          CRM_TEST_DB_USER: root
+          CRM_TEST_DB_PASSWORD: root
+        run: php tests/integration.php
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish the experimental prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          test "$VERSION" = "0.4.0"
+          TAG="v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace it." >&2
+            exit 1
+          fi
+
+          ARCHIVE="$RUNNER_TEMP/royal-code-crm-${VERSION}.zip"
+          CHECKSUMS="$RUNNER_TEMP/SHA256SUMS.txt"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          git archive --format=zip --prefix="royal-code-crm-${VERSION}/" --output="$ARCHIVE" "$GITHUB_SHA"
+          unzip -t "$ARCHIVE"
+          cd "$RUNNER_TEMP"
+          sha256sum "$(basename "$ARCHIVE")" > "$CHECKSUMS"
+          sha256sum -c "$CHECKSUMS"
+
+          cat > "$NOTES" <<EOF
+          Experimental manual-only prerelease for staging evaluation.
+
+          NOT production-ready. Do not install on operational CRM data.
+          The in-app automatic updater is disabled by default. This ZIP is not publisher-signed; SHA256SUMS detects download corruption only and is not an authenticity signature.
+          CI passed on PHP 8.2 with MySQL 8.0 and MariaDB 10.11 before this release was created.
+          EOF
+
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Royal Code CRM ${VERSION} (Experimental)" \
+            --notes-file "$NOTES" \
+            --prerelease \
+            --latest=false \
+            "$ARCHIVE#royal-code-crm-${VERSION}.zip" \
+            "$CHECKSUMS#SHA256SUMS.txt"

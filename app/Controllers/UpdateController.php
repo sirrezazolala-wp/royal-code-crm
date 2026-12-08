@@ -23,14 +23,15 @@ final class UpdateController extends Controller
     {
         $root = ROOT_PATH;
         $current = Updater::currentVersion($root);
-        $manifest = Updater::cachedManifest($root);
+        $settings = Updater::settings($root);
+        $manifest = $settings['auto_updates_enabled'] ? Updater::cachedManifest($root) : null;
 
         $this->view('update/index', [
             'current' => $current,
             'manifest' => $manifest,
             'newer' => $manifest !== null && Updater::isNewer($manifest['version'], $current),
             'pending' => Migrator::pending(Database::pdo(), $root . '/database/migrations'),
-            'settings' => Updater::settings($root),
+            'settings' => $settings,
             'backups' => Updater::backups($root),
             'databaseBackups' => DatabaseBackup::backups($root),
             'hasZip' => class_exists(ZipArchive::class),
@@ -41,6 +42,13 @@ final class UpdateController extends Controller
     public function run(): void
     {
         $root = ROOT_PATH;
+
+        try {
+            Updater::assertAutoUpdatesEnabled($root);
+        } catch (RuntimeException $e) {
+            Session::flash('error', $e->getMessage());
+            redirect('/update');
+        }
 
         try {
             $manifest = Updater::fetchManifest($root);
@@ -82,6 +90,13 @@ final class UpdateController extends Controller
 
     public function upload(): void
     {
+        try {
+            Updater::assertAutoUpdatesEnabled(ROOT_PATH);
+        } catch (RuntimeException $e) {
+            Session::flash('error', $e->getMessage());
+            redirect('/update');
+        }
+
         $file = $_FILES['package'] ?? null;
         if (!is_array($file) || !isset($file['tmp_name'], $file['error'])) {
             Session::flash('error', 'فایل ZIP انتخاب نشده است.');

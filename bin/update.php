@@ -31,6 +31,7 @@ require $root . '/app/autoload.php';
 
 try {
     if ($command === 'apply') {
+        Updater::assertAutoUpdatesEnabled($root);
         $zip = $arguments[1] ?? '';
         if ($zip === '' || !is_file($zip)) {
             exit('مسیر فایل ZIP را بدهید: php bin/update.php apply /path/to/package.zip' . PHP_EOL);
