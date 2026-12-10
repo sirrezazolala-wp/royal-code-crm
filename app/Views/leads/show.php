@@ -213,7 +213,6 @@ $singleLineNeeds = ['orders_estimate', 'budget_toman', 'final_decision_maker', '
     <h2>نیازسنجی و جلسه مشاوره</h2>
     <form method="post" action="<?= e(url($base . '/needs')) ?>" class="form-grid">
         <?= csrf_field() ?>
-        <?= field_error($errors, 'form') ?>
         <?php foreach ($needFields as $name => $label): ?>
             <label>
                 <?= e($label) ?>

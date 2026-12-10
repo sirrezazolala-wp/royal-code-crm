@@ -346,6 +346,14 @@ if ($queueIds($workbench['work_due']) !== [$oldDue, $internal, $today, $beforeMi
     throw new RuntimeException('صف‌های میز کار باید مهلت تهران، رضایت، بایگانی و ترتیب انتظار را رعایت کنند.');
 }
 define('APP_BASE_PATH', '/crm');
+// Rendering a lead normally has no form-error array; the needs section must still open.
+ob_start();
+(new \RoyalCrm\Controllers\LeadController())->show($ready);
+$leadHtml = (string) ob_get_clean();
+if (!str_contains($leadHtml, '/crm/leads/' . $ready . '/needs')
+    || !str_contains($leadHtml, 'ذخیره نیازسنجی')) {
+    throw new RuntimeException('نمای پرونده باید فرم نیازسنجی را بدون خطای اعتبارسنجی نمایش دهد.');
+}
 $nowUtc = Clock::toUtc($workbenchNow);
 ob_start();
 require ROOT_PATH . '/app/Views/dashboard/workbench.php';
