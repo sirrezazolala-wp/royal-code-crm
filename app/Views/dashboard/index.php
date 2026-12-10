@@ -10,12 +10,16 @@ $cards = [
 ];
 ?>
 <div class="page-head">
-    <h1>داشبورد</h1>
+    <h1>میز کار فروش</h1>
+    <a class="btn btn-primary" href="<?= e(url('/leads/new')) ?>">ثبت مشتری جدید</a>
 </div>
 <?php if (!$officialCalendarComplete): ?>
     <div class="alert alert-warning">تقویم تعطیلات رسمی سال <?= fa($calendarYear) ?> هنوز توسط منبع معتبر تکمیل نشده است؛ موعدها فقط پنجشنبه و جمعه و تعطیلات ثبت‌شده داخلی را لحاظ می‌کنند.</div>
 <?php endif; ?>
 
+<?php require __DIR__ . '/workbench.php'; ?>
+
+<h2>نمای کلی فروش</h2>
 <div class="cards">
     <?php foreach ($cards as $card): ?>
         <a class="card stat" href="<?= e(url('/leads?preset=' . $card['preset'])) ?>">

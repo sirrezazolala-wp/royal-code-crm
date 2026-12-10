@@ -446,3 +446,25 @@ details.card[open] > summary { margin-bottom: 10px; }
     a { color: inherit; text-decoration: none; }
     .proposal-doc .doc-head { break-after: avoid; }
 }
+
+/* ---------- میز کار فروش ---------- */
+.sales-workbench {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.sales-queue { margin-bottom: 0; min-width: 0; overflow-wrap: anywhere; }
+.sales-queue-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.sales-queue-head h2 { margin: 0; font-size: 1.05rem; }
+.sales-queue-list { list-style: none; margin: 8px 0 12px; padding: 0; }
+.sales-queue-list li { display: grid; gap: 3px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sales-queue-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-height: 32px; }
+.sales-overdue { color: var(--danger); font-weight: 600; }
+
+@media (max-width: 850px) {
+    .sales-workbench { grid-template-columns: 1fr; }
+    .sales-queue-lead { min-height: 44px; align-items: center; }
+}

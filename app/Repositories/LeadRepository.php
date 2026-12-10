@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RoyalCrm\Repositories;
 
+use DateTimeImmutable;
 use RoyalCrm\Core\Database;
 use RoyalCrm\Domain\Stages;
 use RoyalCrm\Support\Clock;
@@ -21,6 +22,9 @@ final class LeadRepository
         'overdue' => 'پیگیری‌های عقب‌افتاده',
         'pending_proposal' => 'پیشنهادهای در انتظار تصمیم',
         'ready_contract' => 'آماده قرارداد',
+        'work_due' => 'اقدام‌های امروز و عقب‌افتاده',
+        'ready_proposal' => 'آمادهٔ پیشنهاد',
+        'awaiting_prepayment' => 'در انتظار پیش‌پرداخت',
     ];
 
     /** ستون‌هایی که از طریق update تغییر می‌کنند. */
@@ -73,9 +77,14 @@ final class LeadRepository
      * @param array{q: string, stage: ?int, owner: ?int, archived: bool, preset: string} $f
      * @return array{rows: list<array<string, mixed>>, total: int, page: int, pages: int}
      */
-    public static function search(array $f, int $page): array
-    {
-        $now = Clock::now();
+    public static function search(
+        array $f,
+        int $page,
+        ?DateTimeImmutable $now = null,
+        int $perPage = self::PER_PAGE
+    ): array {
+        $now ??= Clock::now();
+        $perPage = max(1, min(self::PER_PAGE, $perPage));
         $nowUtc = Clock::toUtc($now);
         [$dayStart, $dayEnd] = Clock::tehranDayBounds($now);
         $active = implode(',', Stages::activeIds());
@@ -102,6 +111,21 @@ final class LeadRepository
             case 'overdue':
                 $where[] = "l.stage IN ($active) AND l.next_action_due_at < ?";
                 $params[] = $nowUtc;
+                break;
+            case 'work_due':
+                // اقدام بیرونی فقط با رضایت؛ بررسی داخلی همچنان در صف می‌ماند.
+                $where[] = "l.stage IN ($active) AND l.next_action_due_at < ?"
+                    . " AND l.next_action IS NOT NULL AND l.next_action <> ''"
+                    . " AND (l.next_action_external = 0 OR l.consent_status = 'granted')";
+                $params[] = $dayEnd;
+                break;
+            case 'ready_proposal':
+                $where[] = 'l.stage = ?';
+                $params[] = Stages::READY_FOR_PROPOSAL;
+                break;
+            case 'awaiting_prepayment':
+                $where[] = 'l.stage = ?';
+                $params[] = Stages::AWAITING_PREPAYMENT;
                 break;
             case 'pending_proposal':
                 $where[] = 'l.stage = ?';
@@ -130,21 +154,39 @@ final class LeadRepository
         $whereSql = implode(' AND ', $where);
         $countRow = Database::one("SELECT COUNT(*) AS c FROM leads l WHERE $whereSql", $params);
         $total = (int) ($countRow['c'] ?? 0);
-        $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        $pages = max(1, (int) ceil($total / $perPage));
         $page = min(max(1, $page), $pages);
-        $offset = ($page - 1) * self::PER_PAGE;
+        $offset = ($page - 1) * $perPage;
 
+        $order = $f['preset'] === 'awaiting_prepayment'
+            ? 'l.stage_changed_at, l.id'
+            : '(l.next_action_due_at IS NULL), l.next_action_due_at, l.id DESC';
         $rows = Database::select(
             'SELECT l.id, l.full_name, l.business_name, l.mobile, l.stage, l.next_action, l.next_action_due_at,'
+            . ' l.consent_status, l.next_action_external, l.stage_changed_at,'
             . ' l.consultation_at, l.archived_at, u.display_name AS owner_name'
             . ' FROM leads l LEFT JOIN users u ON u.id = l.owner_id'
             . " WHERE $whereSql"
-            . ' ORDER BY (l.next_action_due_at IS NULL), l.next_action_due_at, l.id DESC'
-            . ' LIMIT ' . self::PER_PAGE . " OFFSET $offset",
+            . " ORDER BY $order LIMIT $perPage OFFSET $offset",
             $params
         );
 
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    /** @return array<string, array{rows: list<array<string, mixed>>, total: int, page: int, pages: int}> */
+    public static function workbench(DateTimeImmutable $now): array
+    {
+        $queues = [];
+        foreach (['work_due', 'ready_proposal', 'awaiting_prepayment'] as $preset) {
+            $queues[$preset] = self::search(
+                ['q' => '', 'stage' => null, 'owner' => null, 'archived' => false, 'preset' => $preset],
+                1,
+                $now,
+                5
+            );
+        }
+        return $queues;
     }
 
     /** @return list<array<string, mixed>> */

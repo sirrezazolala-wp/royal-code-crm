@@ -13,8 +13,11 @@ final class DashboardController extends Controller
 {
     public function index(): void
     {
-        $year = (int) Clock::tehran(Clock::now())->format('Y');
+        $now = Clock::now();
+        $year = (int) Clock::tehran($now)->format('Y');
         $this->view('dashboard/index', [
+            'workbench' => LeadRepository::workbench($now),
+            'nowUtc' => Clock::toUtc($now),
             'counts' => LeadRepository::dashboardCounts(),
             'recent' => InteractionRepository::recent(15),
             'calendarYear' => $year,

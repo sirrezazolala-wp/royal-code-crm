@@ -310,6 +310,67 @@ if ((int) ($memberAfter['session_version'] ?? 0) !== (int) ($memberBefore['sessi
     throw new RuntimeException('غیرفعال‌سازی و فعال‌سازی کاربر باید نشست‌های قبلی را باطل کند.');
 }
 
+// The dashboard is a read-only view over the same presets used by the full lists.
+$workbenchNow = Clock::fromUtc('2025-01-03 08:00:00');
+$createQueueFixture = static function (int $stage, ?string $due, int $external = 0, string $consent = 'unknown',
+    ?string $archived = null, string $since = '2025-01-02 07:00:00') use ($adminId): int {
+    return LeadRepository::insert([
+        'full_name' => 'پرونده آزمایشی <فروش>',
+        'requested_at' => $since,
+        'stage' => $stage,
+        'stage_changed_at' => $since,
+        'next_action' => $due === null ? null : 'بررسی پرونده',
+        'next_action_due_at' => $due,
+        'next_action_external' => $external,
+        'consent_status' => $consent,
+        'created_by' => $adminId,
+        'archived_at' => $archived,
+    ]);
+};
+$oldDue = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-02 13:00:00', 1, 'granted');
+$internal = $createQueueFixture(Stages::NEEDS_INFO, '2025-01-03 07:30:00', 0, 'revoked');
+$today = $createQueueFixture(Stages::PROPOSAL_SENT, '2025-01-03 13:00:00', 1, 'granted');
+$beforeMidnight = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-03 20:29:59');
+$atMidnight = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-03 20:30:00');
+$blockedContact = $createQueueFixture(Stages::PROPOSAL_SENT, '2025-01-02 10:00:00', 1, 'revoked');
+$archived = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-02 09:00:00', 0, 'granted', '2025-01-02 12:00:00');
+$inactive = $createQueueFixture(Stages::INACTIVE, '2025-01-02 08:00:00');
+$ready = $createQueueFixture(Stages::READY_FOR_PROPOSAL, null);
+$oldPayment = $createQueueFixture(Stages::AWAITING_PREPAYMENT, null);
+$newPayment = $createQueueFixture(Stages::AWAITING_PREPAYMENT, null, since: '2025-01-03 06:00:00');
+$queueIds = static fn (array $queue): array => array_map('intval', array_column($queue['rows'], 'id'));
+$workbench = LeadRepository::workbench($workbenchNow);
+if ($queueIds($workbench['work_due']) !== [$oldDue, $internal, $today, $beforeMidnight]
+    || $queueIds($workbench['ready_proposal']) !== [$ready]
+    || $queueIds($workbench['awaiting_prepayment']) !== [$oldPayment, $newPayment]) {
+    throw new RuntimeException('صف‌های میز کار باید مهلت تهران، رضایت، بایگانی و ترتیب انتظار را رعایت کنند.');
+}
+define('APP_BASE_PATH', '/crm');
+$nowUtc = Clock::toUtc($workbenchNow);
+ob_start();
+require ROOT_PATH . '/app/Views/dashboard/workbench.php';
+$html = (string) ob_get_clean();
+if (!str_contains($html, '/crm/leads/' . $today)
+    || !str_contains($html, '/crm/leads?preset=awaiting_prepayment')
+    || !str_contains($html, 'عقب‌افتاده')
+    || !str_contains($html, 'تهیهٔ داخلی؛ بدون مجوز تماس')
+    || !str_contains($html, '&lt;فروش&gt;')
+    || str_contains($html, '<فروش>')) {
+    throw new RuntimeException('نمای میز کار باید لینک، موعد و نام‌های escapeشده را نشان دهد.');
+}
+$extra1 = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-03 20:31:00');
+$extra2 = $createQueueFixture(Stages::FIRST_CONTACT, '2025-01-03 20:32:00');
+$preview = LeadRepository::workbench(Clock::fromUtc('2025-01-04 08:00:00'))['work_due'];
+$fullQueue = LeadRepository::search(
+    ['q' => '', 'stage' => null, 'owner' => null, 'archived' => false, 'preset' => 'work_due'],
+    1,
+    Clock::fromUtc('2025-01-04 08:00:00')
+);
+if ($preview['total'] !== 7 || count($preview['rows']) !== 5 || $fullQueue['total'] !== 7
+    || array_values(array_diff($queueIds($fullQueue), $queueIds($preview))) !== [$extra1, $extra2]) {
+    throw new RuntimeException('پیش‌نمایش باید محدود باشد و شمار آن با فهرست کامل یکسان بماند.');
+}
+
 $_SERVER['REMOTE_ADDR'] = '198.51.100.77';
 for ($attempt = 0; $attempt < 5; $attempt++) {
     [$status] = Auth::attempt('missing_test_user', 'wrong-password');
