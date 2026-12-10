@@ -26,8 +26,10 @@ if (preg_match('#^/(?:app|bin|config|database|docs|storage|tests|\.git|\.github)
     exit('دسترسی ممنوع.');
 }
 
-if (str_starts_with($path, '/assets/')) {
-    $asset = __DIR__ . '/public' . $path;
+// The root entry point emits /public/assets; the public-root layout uses /assets.
+$assetPath = str_starts_with($path, '/public/assets/') ? substr($path, strlen('/public')) : $path;
+if (str_starts_with($assetPath, '/assets/')) {
+    $asset = __DIR__ . '/public' . $assetPath;
     if (is_file($asset)) {
         $types = [
             'css' => 'text/css; charset=utf-8',
